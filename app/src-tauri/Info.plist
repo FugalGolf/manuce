@@ -8,6 +8,10 @@
   siennes pour donner aux fichiers .manuce leur propre icône
   (icons/document.icns, copiée dans Contents/Resources par « macOS.files »).
   Garder les deux déclarations cohérentes avec tauri.conf.json.
+
+  Le type se rattache à public.data et non à public.json, même si le fichier
+  est du JSON : un type « texte » fait afficher par le Finder un aperçu du
+  contenu (des lignes de JSON) à la place de l'icône du document.
 -->
 <plist version="1.0">
 <dict>
@@ -41,7 +45,8 @@
       <string>Projet Manuce</string>
       <key>UTTypeConformsTo</key>
       <array>
-        <string>public.json</string>
+        <string>public.data</string>
+        <string>public.content</string>
       </array>
       <key>UTTypeIconFile</key>
       <string>document.icns</string>

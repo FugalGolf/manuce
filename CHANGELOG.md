@@ -2,6 +2,13 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [0.5.1] — 2026-12-20
+
+### Fixed
+
+- macOS: `.manuce` files show Manuce's document icon in the Finder, instead of
+  a preview of their text.
+
 ## [0.5.0] — 2026-12-20
 
 First public release.

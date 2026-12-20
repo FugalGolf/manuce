@@ -6,7 +6,7 @@ members = ["crates/manuce-core", "crates/manuce-cli", "app/src-tauri"]
 default-members = ["crates/manuce-core", "crates/manuce-cli"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
