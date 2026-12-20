@@ -6,40 +6,51 @@
 #   2. git tag v0.5.0 && git push origin v0.5.0
 # La version est créée en brouillon sur GitHub, avec les installateurs ;
 # il reste à la relire et à cliquer sur « Publish release ».
+#
+# Pour reconstruire une version déjà taguée (après une correction de ce
+# fichier) : Actions › Release › Run workflow, en indiquant le tag. Le
+# brouillon existant est réutilisé et ses fichiers sont remplacés.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version à (re)construire, par exemple v0.5.0"
+        required: true
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
   create-release:
     name: Brouillon de version
     runs-on: ubuntu-latest
-    outputs:
-      release_id: ${{ steps.release.outputs.id }}
     steps:
       - uses: actions/checkout@v7
-      - id: release
-        name: Créer le brouillon avec les notes du CHANGELOG
+        with:
+          ref: ${{ env.TAG }}
+      - name: Créer le brouillon avec les notes du CHANGELOG
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -n "$existing" ]; then
+            echo "Le brouillon de $TAG existe déjà : ses fichiers seront remplacés."
+            exit 0
+          fi
+          version="${TAG#v}"
           # La section « ## [x.y.z] » du CHANGELOG, sans son titre.
           awk -v v="[$version]" 'index($0, "## ") == 1 { p = index($0, v) > 0; next } p' CHANGELOG.md > notes.md
           cat .github/release-footer.md >> notes.md
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Manuce $version" --notes-file notes.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
-            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -n 1)
-          echo "id=$id" >> "$GITHUB_OUTPUT"
+          gh release create "$TAG" --draft --verify-tag --title "Manuce $version" --notes-file notes.md
 
   app:
     name: Application (${{ matrix.name }})
@@ -61,8 +72,13 @@ jobs:
             platform: windows-latest
             args: ""
     runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
       - name: Dépendances système de Tauri
         if: runner.os == 'Linux'
         run: |
@@ -80,13 +96,26 @@ jobs:
         with:
           key: ${{ matrix.args }}
       - run: npm ci --prefix app
-      - uses: tauri-apps/tauri-action@v1
+      - name: Construire l'application
+        run: npm --prefix app run tauri -- build ${{ matrix.args }}
+      # Les installateurs sont dans target/ à la racine (espace de travail Cargo),
+      # sous target/<cible>/ quand une cible est précisée (macOS).
+      - name: Joindre les installateurs à la version
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: app
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          args: ${{ matrix.args }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(target/*/release/bundle/dmg/*.dmg target/release/bundle/dmg/*.dmg
+                 target/release/bundle/nsis/*.exe target/release/bundle/msi/*.msi
+                 target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage
+                 target/release/bundle/rpm/*.rpm)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::Aucun installateur trouvé."
+            find target -maxdepth 5 -path "*bundle*" | head -n 50
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
 
   cli:
     name: Ligne de commande (${{ matrix.name }})
@@ -110,6 +139,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
@@ -143,4 +174,4 @@ jobs:
             tar czf "../${{ matrix.archive }}" .
           fi
           cd ..
-          gh release upload "$GITHUB_REF_NAME" "${{ matrix.archive }}" --clobber
+          gh release upload "$TAG" "${{ matrix.archive }}" --clobber
