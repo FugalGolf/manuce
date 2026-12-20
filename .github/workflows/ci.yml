@@ -1,0 +1,89 @@
+# Vérifications à chaque modification : le moteur (tests, format, clippy) sur
+# les trois systèmes, la validité des EPUB produits (EPUBCheck), puis
+# l'application (TypeScript, traductions, clippy).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine:
+    name: Moteur (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - name: Clippy
+        if: runner.os == 'Linux'
+        # Avertissements affichés sans bloquer : une nouvelle version de Rust peut ajouter des règles.
+        run: cargo clippy -p manuce-core -p manuce-cli --all-targets
+      - name: Tests
+        run: cargo test -p manuce-core -p manuce-cli
+
+  epub:
+    name: EPUBCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Installer EPUBCheck
+        run: python -m pip install epubcheck==5.4.0
+      - name: Produire et valider les EPUB d'exemple
+        run: scripts/check-epubs.sh
+
+  app:
+    name: Application
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dépendances système de Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+      - run: npm ci --prefix app
+      - name: TypeScript et interface
+        run: npm --prefix app run build
+      - name: Traductions complètes
+        run: node scripts/i18n-check.mjs
+      - name: Clippy (application)
+        run: cargo clippy -p manuce-app

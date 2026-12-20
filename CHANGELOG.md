@@ -1,0 +1,77 @@
+# Changelog
+
+All notable changes to Manuce. Dates are in YYYY-MM-DD format.
+
+## [0.5.0] — 2026-12-20
+
+First public release.
+
+### Added
+
+- **Export for Word (proofreading).** A clean `.docx` for a proofreader or an
+  editor: one chapter per page, Word heading styles, italics, subheadings,
+  quotations, centred text, real Word footnotes and links. The file can become
+  the book's manuscript: when it comes back corrected, *File › Reimport from
+  Another File…* applies the corrections section by section (tracked changes
+  included) and keeps your layout, settings and section types. Command line:
+  `manuce word book.manuce --reference`.
+- *File › Reimport from Another File…* to reimport any manuscript, not only the
+  one the book was imported from.
+- Installers for macOS (Apple Silicon and Intel), Windows and Linux, built
+  automatically for each release, and the `manuce` command line for each system.
+- English sample manuscript (`exemples/sample-manuscript.md`).
+
+### Changed
+
+- The project is now called **Manuce** (it was developed as “Recto”, a name
+  already used by other book tools). Projects are saved as `.manuce` files;
+  `.recto` projects still open.
+
+### Fixed
+
+- Clicking “Note” with text selected no longer replaces the selection: the note
+  is inserted after it.
+- No more gap around footnote calls in justified text in the editor.
+- Windows: paths saved relative to the project and manuscript paths are now
+  rebuilt correctly.
+
+## [0.4.0] — 2026-12-20
+
+- Autosave, recovery copy of an unsaved import, and dated versions (every
+  10 minutes while working, one a day for a month, then one a week, plus before
+  each reimport or automatic fix); restoring a version can be undone.
+- Drop caps over 2 or 3 lines (PDF and EPUB) and a choice of scene-break
+  ornaments.
+- Links, and store links: one link that points to Amazon in the Kindle EPUB, to
+  Kobo in the Kobo EPUB, and so on; one EPUB per store in a single export.
+- Find and replace across the whole book.
+- English interface (View › Interface Language), engine messages included.
+- Footnotes: imported from Word (footnotes and endnotes) and Markdown; at the
+  foot of the page in the PDF, as pop-ups in the EPUB; edited in a bubble.
+
+## [0.3.0] — 2026-12-20
+
+- Print cover: spine width from page count and paper, bleed, barcode area;
+  full cover PDF or a template for a designer; cover image in the EPUB.
+- Pre-publication check: ISBN, metadata, cover, placeholder text, repeated
+  words, punctuation, sections, print rules; click to jump to the passage,
+  one-click fixes.
+- Open button for projects and manuscripts, recent projects, drag and drop,
+  file association and document icon on macOS.
+
+## [0.2.0] — 2026-12-19
+
+- Text editor in the app (italic, bold, small caps, subheadings, quotations,
+  centring, scene breaks, pasting from Word).
+- Split a chapter at the cursor, merge sections, add sections.
+- Undo and redo for everything, native menus and shortcuts.
+- Reimport a changed manuscript while keeping everything set in the app.
+
+## [0.1.0] — 2026-12-19
+
+- Import `.docx` and `.md`, with chapter, scene-break and front/back matter
+  detection.
+- Automatic typography for French, English, German, Spanish and Italian.
+- EPUB 3 export (EPUBCheck clean) and print-ready PDF typeset with Typst.
+- Two themes and six trim sizes; inside margin adjusted to the page count.
+- Command line and desktop app (Tauri).

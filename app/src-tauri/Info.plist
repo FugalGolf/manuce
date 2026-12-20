@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Complète l'Info.plist généré par Tauri (macOS).
+
+  Tauri déclare déjà le type .manuce à partir de « fileAssociations »
+  (tauri.conf.json), mais sans icône. Ces deux clés remplacent donc les
+  siennes pour donner aux fichiers .manuce leur propre icône
+  (icons/document.icns, copiée dans Contents/Resources par « macOS.files »).
+  Garder les deux déclarations cohérentes avec tauri.conf.json.
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Projet Manuce</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>org.manuce.project</string>
+      </array>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>manuce</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>document.icns</string>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>org.manuce.project</string>
+      <key>UTTypeDescription</key>
+      <string>Projet Manuce</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.json</string>
+      </array>
+      <key>UTTypeIconFile</key>
+      <string>document.icns</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>manuce</string>
+        </array>
+        <key>public.mime-type</key>
+        <array>
+          <string>application/vnd.manuce+json</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

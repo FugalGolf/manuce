@@ -1,0 +1,22 @@
+# Rust
+/target/
+
+# Application
+/node_modules/
+/app/node_modules/
+/app/dist/
+/app/src-tauri/gen/
+/app/src-tauri/target/
+
+# Fichiers produits par les essais
+*.epub
+*.pdf
+/apercu/
+
+# Système
+.DS_Store
+Thumbs.db
+
+# Fichiers déposés par Claude dans le dossier de travail
+/Claude outputs/
+/site/img/

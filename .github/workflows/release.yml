@@ -1,0 +1,146 @@
+# Installateurs Mac, Windows et Linux, et ligne de commande, à chaque version.
+#
+# Pour publier une version :
+#   1. mettre à jour le numéro (Cargo.toml, app/package.json,
+#      app/src-tauri/tauri.conf.json) et CHANGELOG.md ;
+#   2. git tag v0.5.0 && git push origin v0.5.0
+# La version est créée en brouillon sur GitHub, avec les installateurs ;
+# il reste à la relire et à cliquer sur « Publish release ».
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  create-release:
+    name: Brouillon de version
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: release
+        name: Créer le brouillon avec les notes du CHANGELOG
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # La section « ## [x.y.z] » du CHANGELOG, sans son titre.
+          awk -v v="[$version]" 'index($0, "## ") == 1 { p = index($0, v) > 0; next } p' CHANGELOG.md > notes.md
+          cat .github/release-footer.md >> notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Manuce $version" --notes-file notes.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -n 1)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  app:
+    name: Application (${{ matrix.name }})
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            platform: macos-latest
+            args: --target aarch64-apple-darwin
+          - name: macOS Intel
+            platform: macos-latest
+            args: --target x86_64-apple-darwin
+          - name: Linux
+            platform: ubuntu-22.04
+            args: ""
+          - name: Windows
+            platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dépendances système de Tauri
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.args }}
+      - run: npm ci --prefix app
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  cli:
+    name: Ligne de commande (${{ matrix.name }})
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            platform: macos-latest
+            archive: manuce-cli-macos-universal.tar.gz
+          - name: Linux
+            platform: ubuntu-22.04
+            archive: manuce-cli-linux-x86_64.tar.gz
+          - name: Windows
+            platform: windows-latest
+            archive: manuce-cli-windows-x86_64.zip
+    runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: cli
+      - name: Compiler
+        run: |
+          mkdir -p dist
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cargo build --release -p manuce-cli --target aarch64-apple-darwin
+            cargo build --release -p manuce-cli --target x86_64-apple-darwin
+            lipo -create -output dist/manuce \
+              target/aarch64-apple-darwin/release/manuce target/x86_64-apple-darwin/release/manuce
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            cargo build --release -p manuce-cli
+            cp target/release/manuce.exe dist/
+          else
+            cargo build --release -p manuce-cli
+            cp target/release/manuce dist/
+          fi
+          cp LICENSE dist/
+      - name: Joindre à la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "../${{ matrix.archive }}" .
+          else
+            tar czf "../${{ matrix.archive }}" .
+          fi
+          cd ..
+          gh release upload "$GITHUB_REF_NAME" "${{ matrix.archive }}" --clobber

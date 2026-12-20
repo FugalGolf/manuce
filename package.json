@@ -1,0 +1,13 @@
+{
+  "name": "manuce",
+  "private": true,
+  "description": "Raccourcis pour lancer l'application depuis la racine du dépôt (le code est dans app/)",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "postinstall": "npm --prefix app install",
+    "tauri": "npm --prefix app run tauri",
+    "dev": "npm --prefix app run tauri dev",
+    "build": "npm --prefix app run tauri build",
+    "i18n": "node scripts/i18n-check.mjs"
+  }
+}

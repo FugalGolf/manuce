@@ -1,0 +1,11 @@
+name: Idea / Idée
+description: Suggest a feature or an improvement / Proposer une fonction ou une amélioration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you need? / De quoi avez-vous besoin ?
+      description: Describe the problem first, then the solution you imagine. If Vellum or Atticus does it, say how. / Décrivez d'abord le problème, puis la solution imaginée. Si Vellum ou Atticus le fait, dites comment.
+    validations:
+      required: true

@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Manuce</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="brand">Manuce</div>
+      <button id="btn-open">Ouvrir…</button>
+      <button id="btn-reimport" disabled>Réimporter</button>
+      <button id="btn-save" disabled>Enregistrer</button>
+      <button id="btn-versions" disabled title="Revenir à un état précédent du livre">Versions</button>
+      <span class="sep"></span>
+      <button id="btn-undo" class="icon" disabled aria-label="Annuler la dernière modification">↶</button>
+      <button id="btn-redo" class="icon" disabled aria-label="Rétablir">↷</button>
+      <span class="spacer"></span>
+      <button id="btn-docx" disabled title="Document Word à envoyer à un correcteur, dont vous pourrez réimporter les corrections">Exporter pour Word</button>
+      <button id="btn-epub" class="primary" disabled>Exporter l’EPUB</button>
+      <button id="btn-pdf" class="primary" disabled>Exporter le PDF</button>
+    </header>
+
+    <div id="source-banner" class="banner" role="status" hidden>
+      <span id="source-banner-text"></span>
+      <button id="banner-reimport" class="primary">Réimporter</button>
+      <button id="banner-dismiss">Plus tard</button>
+    </div>
+
+    <main id="workspace">
+      <section id="empty" class="empty">
+        <h1>Mettez votre livre en page</h1>
+        <p>Ouvrez votre manuscrit Word (.docx) ou Markdown (.md), ou un projet Manuce (.manuce)
+          déjà enregistré. Vous pouvez aussi glisser le fichier sur cette fenêtre.</p>
+        <button id="btn-open-empty" class="primary big">Ouvrir…</button>
+        <div id="recent" class="recent" hidden>
+          <h2>Projets récents</h2>
+          <ul id="recent-list"></ul>
+        </div>
+        <p class="hint">Tout reste sur votre ordinateur. Aucun compte, aucune connexion.</p>
+      </section>
+
+      <aside id="sidebar" class="panel" hidden>
+        <div class="panel-head">
+          <h2>Sections</h2>
+          <div class="list-actions">
+            <button id="btn-add" title="Ajouter une section après celle-ci">+</button>
+            <button id="btn-up" title="Monter la section">↑</button>
+            <button id="btn-down" title="Descendre la section">↓</button>
+            <button id="btn-delete" title="Supprimer la section">✕</button>
+          </div>
+        </div>
+        <ol id="chapter-list"></ol>
+        <button id="btn-merge" class="wide-btn" title="Réunir cette section et la suivante en une seule">Fusionner avec la suivante</button>
+        <div id="word-count" class="muted"></div>
+      </aside>
+
+      <section id="editor" hidden>
+        <div id="find-bar" class="find-bar" role="search" hidden>
+          <div class="find-row">
+            <input id="fd-query" type="text" placeholder="Rechercher dans tout le livre" aria-label="Rechercher" />
+            <button id="fd-prev" class="icon" title="Précédent (Maj+Entrée)" aria-label="Précédent">↑</button>
+            <button id="fd-next" class="icon" title="Suivant (Entrée)" aria-label="Suivant">↓</button>
+            <span id="fd-count" class="muted small"></span>
+            <span class="spacer"></span>
+            <button id="fd-close" class="icon" title="Fermer (Échap)" aria-label="Fermer">✕</button>
+          </div>
+          <div class="find-row">
+            <input id="fd-replace" type="text" placeholder="Remplacer par" aria-label="Remplacer par" />
+            <button id="fd-one">Remplacer</button>
+            <button id="fd-all">Tout remplacer</button>
+          </div>
+          <div class="find-row options">
+            <label class="check"><input id="fd-case" type="checkbox" /> Majuscules</label>
+            <label class="check"><input id="fd-accents" type="checkbox" /> Accents</label>
+            <label class="check"><input id="fd-word" type="checkbox" /> Mot entier</label>
+          </div>
+        </div>
+        <div class="chapter-props">
+          <label>Titre <input id="ch-title" type="text" placeholder="(sans titre)" /></label>
+          <label>Sous-titre <input id="ch-subtitle" type="text" /></label>
+          <div class="row">
+            <label>Type <select id="ch-kind"></select></label>
+            <label class="check"><input id="ch-numbered" type="checkbox" /> Numéroté</label>
+          </div>
+        </div>
+        <div class="format-bar" role="toolbar" aria-label="Mise en forme">
+          <button data-cmd="italic" title="Italique"><em>I</em></button>
+          <button data-cmd="bold" title="Gras"><strong>G</strong></button>
+          <button data-cmd="smallCaps" title="Petites capitales"><span class="sc">Pc</span></button>
+          <span class="sep"></span>
+          <button data-cmd="heading" title="Intertitre">Intertitre</button>
+          <button data-cmd="quote" title="Citation en retrait">Citation</button>
+          <button data-cmd="center" title="Centrer le paragraphe">Centrer</button>
+          <button data-cmd="sceneBreak" title="Insérer un changement de scène">* * *</button>
+          <button id="btn-link" title="Créer ou modifier un lien">Lien</button>
+          <button data-cmd="note" title="Insérer une note de bas de page à la place du curseur">Note</button>
+          <span class="spacer"></span>
+          <button id="btn-split" title="Le paragraphe où se trouve le curseur ouvrira un nouveau chapitre">Couper le chapitre ici</button>
+        </div>
+        <div id="editor-mount"></div>
+        <p class="muted note">Tapez naturellement : guillemets, apostrophes, tirets et espaces
+          insécables sont corrigés à l’export. Maj+Entrée pour un retour à la ligne sans nouveau paragraphe.</p>
+      </section>
+
+      <aside id="inspector" class="panel" hidden>
+        <nav class="tabs">
+          <button data-tab="book" class="active">Livre</button>
+          <button data-tab="layout">Mise en page</button>
+          <button data-tab="cover">Couverture</button>
+          <button data-tab="preview">Aperçu</button>
+          <button data-tab="check">Vérifier <span id="ck-badge" class="count" hidden></span></button>
+        </nav>
+
+        <div class="tab" id="tab-book">
+          <label>Titre <input data-meta="title" type="text" /></label>
+          <label>Sous-titre <input data-meta="subtitle" type="text" /></label>
+          <label>Auteur <input data-meta="author" type="text" /></label>
+          <label>Langue
+            <select data-meta="language">
+              <option value="fr">Français</option>
+              <option value="fr-CH">Français (Suisse)</option>
+              <option value="fr-BE">Français (Belgique)</option>
+              <option value="fr-CA">Français (Canada)</option>
+              <option value="en">Anglais (États-Unis)</option>
+              <option value="en-GB">Anglais (Royaume-Uni)</option>
+              <option value="de">Allemand</option>
+              <option value="de-CH">Allemand (Suisse)</option>
+              <option value="es">Espagnol</option>
+              <option value="it">Italien</option>
+            </select>
+          </label>
+          <label>Éditeur <input data-meta="publisher" type="text" placeholder="Autoédition" /></label>
+          <div class="row">
+            <label>Année <input data-meta="year" type="number" min="1900" max="2100" /></label>
+          </div>
+          <label>ISBN papier <input data-meta="isbn_print" type="text" /></label>
+          <label>ISBN numérique <input data-meta="isbn_ebook" type="text" /></label>
+          <label>Description <textarea data-meta="description" rows="4"></textarea></label>
+          <div class="field-title">Liens boutiques</div>
+          <p class="muted small">Un lien dont l’adresse change selon le revendeur (le tome suivant chez Amazon,
+            chez Kobo…) : Manuce produit un EPUB par boutique.</p>
+          <div class="row tight"><button id="btn-stores">Liens boutiques…</button><span id="stores-count" class="muted small"></span></div>
+          <label>Mention de copyright personnalisée
+            <textarea data-meta="copyright_notice" rows="3" placeholder="Laisser vide pour la mention automatique"></textarea>
+          </label>
+        </div>
+
+        <div class="tab" id="tab-layout" hidden>
+          <label>Thème <select id="set-theme"></select></label>
+          <p id="theme-desc" class="muted"></p>
+          <label>Format imprimé <select id="set-trim"></select></label>
+          <label>Taille du texte (pt) <input id="set-size" type="number" min="8" max="16" step="0.5" /></label>
+          <fieldset>
+            <legend>Typographie</legend>
+            <label class="check"><input id="set-smart" type="checkbox" /> Guillemets, apostrophes et tirets typographiques</label>
+            <label>Espaces insécables (; : ! ? « »)
+              <select id="set-french">
+                <option value="auto">Selon la langue</option>
+                <option value="yes">Toujours</option>
+                <option value="no">Jamais</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset>
+            <legend>Ornements</legend>
+            <label>Lettrine au début des chapitres
+              <select id="set-dropcap">
+                <option value="none">Aucune</option>
+                <option value="two_lines">Sur 2 lignes</option>
+                <option value="three_lines">Sur 3 lignes</option>
+              </select>
+            </label>
+            <label>Changement de scène
+              <select id="set-scene">
+                <option value="theme">Selon le thème</option>
+                <option value="asterisks">*   *   *</option>
+                <option value="asterism">⁂  (astérisme)</option>
+                <option value="fleuron">❧  (fleuron)</option>
+                <option value="dots">•   •   •</option>
+                <option value="diamond">◆  (losange)</option>
+                <option value="line">——  (filet)</option>
+                <option value="blank">Ligne blanche</option>
+              </select>
+            </label>
+            <p id="scene-note" class="muted small" hidden>Une ligne blanche passe inaperçue quand elle tombe en bas
+              de page : un ornement est plus sûr.</p>
+          </fieldset>
+          <fieldset>
+            <legend>Pages générées</legend>
+            <label class="check"><input data-page="title_page" type="checkbox" /> Page de titre</label>
+            <label class="check"><input data-page="copyright_page" type="checkbox" /> Page de copyright</label>
+            <label class="check"><input data-page="toc_ebook" type="checkbox" /> Table des matières (ebook)</label>
+            <label class="check"><input data-page="toc_print" type="checkbox" /> Table des matières (papier)</label>
+            <label class="check"><input data-page="credit" type="checkbox" /> Mention « réalisé avec Manuce »</label>
+          </fieldset>
+        </div>
+
+        <div class="tab" id="tab-cover" hidden>
+          <div class="cover-grid">
+            <div>
+              <div class="field-title">Première de couverture</div>
+              <div class="row tight">
+                <button id="cv-choose">Choisir une image…</button>
+                <button id="cv-remove" title="Retirer l’image">Retirer</button>
+              </div>
+              <p id="cv-image" class="muted file-name"></p>
+              <p class="muted small">JPEG ou PNG, à 300 ppp pour l’impression. Elle sert aussi de couverture
+                à l’ebook. Sans image, Manuce compose une couverture typographique.</p>
+              <label>Papier <select id="cv-paper"></select></label>
+              <label class="check color"><input id="cv-color" type="color" /> Fond du dos et de la quatrième</label>
+              <label class="check"><input id="cv-spine" type="checkbox" /> Titre et auteur sur le dos</label>
+              <label>Quatrième de couverture
+                <textarea id="cv-back" rows="5" placeholder="Par défaut : la description du livre (onglet Livre)"></textarea>
+              </label>
+            </div>
+            <div>
+              <div class="segmented">
+                <button id="cv-mode-cover" class="active">Couverture</button>
+                <button id="cv-mode-template">Gabarit</button>
+              </div>
+              <div id="cv-summary" class="muted small"></div>
+              <div id="cv-report" class="report"></div>
+              <div id="cv-preview" class="cover-preview"></div>
+              <div class="row tight">
+                <button id="cv-export" class="primary">Exporter la couverture</button>
+                <button id="cv-export-template">Exporter le gabarit</button>
+              </div>
+              <p class="muted small">La couverture s’ajuste à l’épaisseur du livre : réexportez-la si le nombre de
+                pages change. Le gabarit, aux mêmes dimensions, est destiné à votre graphiste.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab" id="tab-check" hidden>
+          <div class="row tight">
+            <button id="ck-run" class="primary">Vérifier le livre</button>
+            <span id="ck-summary" class="muted small"></span>
+          </div>
+          <p id="ck-intro" class="muted small">Manuce relit les informations du livre, la couverture, le texte
+            et la mise en page imprimée, à la recherche de ce qui ferait refuser le livre par un revendeur
+            ou gênerait la lecture. Cliquez sur un problème pour y aller.</p>
+          <ul id="ck-list" class="issues"></ul>
+        </div>
+
+        <div class="tab" id="tab-preview" hidden>
+          <div class="segmented">
+            <button id="pv-print" class="active">Imprimé</button>
+            <button id="pv-ebook">Liseuse</button>
+          </div>
+          <div id="pv-print-pane">
+            <div class="pv-nav">
+              <button id="pv-prev">←</button>
+              <span id="pv-range" class="muted"></span>
+              <button id="pv-next">→</button>
+              <button id="pv-refresh">Actualiser</button>
+            </div>
+            <div id="pv-report" class="report"></div>
+            <div id="pv-pages" class="spreads"></div>
+          </div>
+          <div id="pv-ebook-pane" hidden>
+            <iframe id="pv-frame" title="Aperçu liseuse" sandbox=""></iframe>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <dialog id="versions-dialog" class="sheet" aria-labelledby="vs-title">
+      <header class="sheet-head">
+        <h2 id="vs-title">Versions</h2>
+        <button id="vs-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">Manuce enregistre votre travail automatiquement et garde une version toutes les
+        10 minutes pendant que vous travaillez, une par jour pendant un mois, puis une par semaine, ainsi qu’une
+        version avant chaque réimport ou correction automatique. Restaurer une version s’annule avec ⌘Z.</p>
+      <div class="row tight"><button id="vs-new">Créer une version maintenant</button></div>
+      <ul id="vs-list" class="versions"></ul>
+    </dialog>
+
+    <dialog id="link-dialog" class="sheet narrow" aria-labelledby="lk-title">
+      <header class="sheet-head">
+        <h2 id="lk-title">Lien</h2>
+        <button id="lk-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p id="lk-text" class="muted small"></p>
+      <label class="check"><input type="radio" name="lk-kind" value="url" checked /> Adresse web ou courriel</label>
+      <input id="lk-url" type="text" placeholder="https://…  ou  mailto:vous@exemple.fr" />
+      <label class="check lk-gap"><input type="radio" name="lk-kind" value="store" /> Lien boutique (une adresse par revendeur)</label>
+      <div class="row tight">
+        <select id="lk-store"></select>
+        <button id="lk-manage">Gérer…</button>
+      </div>
+      <p class="muted small">Dans le livre imprimé, le texte reste, sans lien.</p>
+      <div class="row tight sheet-actions">
+        <button id="lk-remove">Retirer le lien</button>
+        <span class="spacer"></span>
+        <button id="lk-cancel">Annuler</button>
+        <button id="lk-ok" class="primary">Appliquer</button>
+      </div>
+    </dialog>
+
+    <dialog id="stores-dialog" class="sheet" aria-labelledby="st-title">
+      <header class="sheet-head">
+        <h2 id="st-title">Liens boutiques</h2>
+        <button id="st-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">Pour chaque lien, l’adresse à utiliser dans l’EPUB de chaque boutique. Une boutique sans
+        adresse prend l’adresse par défaut (votre site, une page universelle) ; sans adresse par défaut, le texte
+        n’y est pas cliquable.</p>
+      <div id="st-list" class="store-links"></div>
+      <div class="row tight"><button id="st-add">Ajouter un lien boutique</button></div>
+    </dialog>
+
+    <dialog id="export-dialog" class="sheet narrow" aria-labelledby="ex-title">
+      <header class="sheet-head">
+        <h2 id="ex-title">Exporter les EPUB</h2>
+        <button id="ex-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">Ce livre contient des liens boutiques : un EPUB par boutique, chacun avec ses liens.</p>
+      <div id="ex-stores"></div>
+      <div class="row tight sheet-actions">
+        <span class="spacer"></span>
+        <button id="ex-cancel">Annuler</button>
+        <button id="ex-ok" class="primary">Choisir le dossier…</button>
+      </div>
+    </dialog>
+
+    <dialog id="word-dialog" class="sheet narrow" aria-labelledby="wd-title">
+      <header class="sheet-head">
+        <h2 id="wd-title">Exporter pour Word</h2>
+        <button id="wd-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">
+        Un document Word propre, à envoyer à un correcteur ou à un éditeur : un chapitre par page, italiques,
+        intertitres, citations, notes de bas de page et liens compris.
+      </p>
+      <label class="check"><input type="checkbox" id="wd-adopt" checked /> Réimporter les corrections ensuite</label>
+      <p class="muted small indent">
+        Ce fichier devient le manuscrit du livre. Quand il vous revient corrigé, choisissez
+        Fichier › Réimporter depuis un autre fichier… : Manuce applique les corrections (modifications suivies
+        comprises) et garde votre mise en page, vos réglages et vos types de sections.
+      </p>
+      <div class="row tight sheet-actions">
+        <span class="spacer"></span>
+        <button id="wd-cancel">Annuler</button>
+        <button id="wd-ok" class="primary">Enregistrer sous…</button>
+      </div>
+    </dialog>
+
+    <footer class="status"><span id="status">Prêt.</span></footer>
+  </body>
+</html>

@@ -1,0 +1,185 @@
+# Le format de projet `.manuce`
+
+> Avant la version 0.5, le projet s'appelait Recto et ses fichiers `.recto`. Leur
+> contenu est le même : Manuce les ouvre toujours.
+
+Un projet Manuce est un fichier texte JSON (UTF-8). Il est fait pour être
+lisible, modifiable à la main et versionnable avec Git. Manuce refuse
+d'ouvrir un fichier d'une version de format plus récente que la sienne.
+
+## Exemple
+
+```json
+{
+  "format_version": 1,
+  "metadata": {
+    "title": "La Maison aux volets bleus",
+    "subtitle": "Roman",
+    "author": "Camille Martin",
+    "language": "fr",
+    "publisher": null,
+    "year": 2026,
+    "isbn_ebook": null,
+    "isbn_print": "978-2-0000-0000-0",
+    "description": null,
+    "copyright_notice": null,
+    "identifier": "urn:uuid:5b0d…"
+  },
+  "settings": {
+    "theme": "classique",
+    "trim": "5.5x8.5",
+    "font_size_pt": 11.0,
+    "typography": { "smart_quotes": true, "french_spacing": null },
+    "pages": {
+      "title_page": true,
+      "copyright_page": true,
+      "toc_ebook": true,
+      "toc_print": false,
+      "credit": true
+    },
+    "drop_cap": "three_lines",
+    "scene_break": "fleuron"
+  },
+  "cover": {
+    "front_image": "images/couverture.jpg",
+    "paper": "cream",
+    "back_color": "#1f2a3a",
+    "back_text": null,
+    "spine_text": true
+  },
+  "chapters": [
+    {
+      "id": "ch-001",
+      "kind": "chapter",
+      "title": "L'héritage",
+      "subtitle": null,
+      "numbered": true,
+      "blocks": [
+        { "type": "paragraph", "inlines": [
+          { "type": "text", "text": "Il " },
+          { "type": "text", "text": "pleuvait", "italic": true },
+          { "type": "text", "text": "." }
+        ] },
+        { "type": "scene_break" },
+        { "type": "paragraph", "align": "center", "inlines": [{ "type": "text", "text": "Fin" }] }
+      ]
+    }
+  ]
+}
+```
+
+## Métadonnées
+
+| Champ | Description |
+|---|---|
+| `language` | Code BCP 47 : `fr`, `fr-CH`, `en`, `en-GB`, `de`… Il pilote la césure, les guillemets et les libellés (« Chapitre », « Table des matières »). |
+| `copyright_notice` | Si renseigné, remplace la mention de copyright générée (une ligne par ligne de texte). |
+| `identifier` | Identifiant unique et stable, généré à la création. Ne le changez pas d'une édition à l'autre de l'ebook. |
+
+## Réglages
+
+| Champ | Valeurs |
+|---|---|
+| `theme` | `classique`, `moderne` |
+| `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5` |
+| `font_size_pt` | de 8 à 16 |
+| `typography.smart_quotes` | guillemets et apostrophes courbes, tirets, points de suspension |
+| `typography.french_spacing` | `null` (selon la langue), `true`, `false` |
+| `drop_cap` | `none` (par défaut), `two_lines`, `three_lines`. Pas de lettrine si le chapitre commence par un guillemet, un tiret ou un paragraphe centré. |
+| `scene_break` | `theme` (par défaut), `asterisks`, `asterism`, `fleuron`, `dots`, `diamond`, `line`, `blank` |
+
+## Couverture (`cover`)
+
+Facultative : un projet qui n'en a pas reçoit les valeurs par défaut.
+
+| Champ | Description |
+|---|---|
+| `front_image` | Image de la première de couverture (JPEG ou PNG), ou `null` pour une couverture typographique. Sert aussi de couverture à l'EPUB. |
+| `paper` | `white`, `cream` (par défaut), `standard_color` ou `premium_color`. L'épaisseur du dos en dépend (0,002252, 0,0025 ou 0,002347 pouce par page, valeurs d'Amazon KDP). |
+| `back_color` | Couleur du dos et de la quatrième, `#rrggbb`. Le texte passe en clair ou en foncé selon le contraste. |
+| `back_text` | Texte de la quatrième de couverture. Si `null`, Manuce reprend la description du livre. Un paragraphe par ligne. |
+| `spine_text` | Titre et auteur sur le dos. Ignoré sous 80 pages, comme l'exige Amazon. |
+
+## Chemins de fichiers
+
+`cover.front_image` et `source.path` sont enregistrés **relativement au
+projet** quand le fichier se trouve dans le dossier du projet ou un de ses
+sous-dossiers (séparateur `/`), et en chemin absolu sinon. Rangez l'image et
+le manuscrit à côté du `.manuce` : vous pourrez déplacer ou partager le dossier
+entier sans rien casser.
+
+## Sections (`chapters`)
+
+`kind` vaut `chapter`, `dedication`, `epigraph`, `foreword`, `preface`,
+`afterword`, `acknowledgments`, `about_author` ou `also_by`.
+
+- Seuls les `chapter` avec `numbered: true` reçoivent « Chapitre N ».
+  Un prologue est un `chapter` avec `numbered: false`.
+- Les `dedication` et `epigraph` n'ont pas de titre visible. Placées en tête
+  de livre, elles passent avant la table des matières.
+
+## Blocs
+
+| `type` | Champs |
+|---|---|
+| `paragraph` | `inlines`, `align` facultatif (`justify` par défaut, `left`, `center`, `right`) |
+| `heading` | `level` (2 et plus : intertitre dans un chapitre), `inlines` |
+| `scene_break` | — |
+| `quote` | `inlines` |
+
+## Fragments (`inlines`)
+
+| `type` | Champs |
+|---|---|
+| `text` | `text`, et facultativement `italic`, `bold`, `small_caps` (booléens) et `link` |
+| `break` | retour à la ligne sans changer de paragraphe |
+| `note` | note de bas de page, à l'endroit de son appel : `inlines` (texte de la note, sans note imbriquée) |
+
+`link` vaut une adresse (`"https://…"`, `"mailto:…"`) ou un lien boutique
+(`{ "store": "sl-ab12cd" }`), défini au niveau du livre :
+
+```json
+"store_links": [
+  {
+    "id": "sl-ab12cd",
+    "name": "Tome 2",
+    "default": "https://auteur.fr/tome-2",
+    "urls": { "amazon": "https://www.amazon.fr/dp/…", "kobo": "https://www.kobo.com/…" }
+  }
+]
+```
+
+Boutiques : `amazon`, `apple`, `kobo`, `google`, `barnes_noble`. L'EPUB d'une
+boutique prend son adresse, ou `default` ; sans adresse, le texte n'est pas
+cliquable. Le livre imprimé n'a jamais de liens.
+
+Le texte est enregistré **tel que tapé** : la typographie automatique est
+appliquée à l'export. Vous pouvez donc la désactiver ou changer de langue à
+tout moment.
+
+## Réimport : `source` et `origin`
+
+Ces champs sont gérés par Manuce ; inutile de les modifier à la main.
+
+- `source` (au niveau du livre) : `path`, le chemin du manuscrit importé, et
+  `modified_ms`, sa date de modification lors du dernier import (voir
+  « Chemins de fichiers » ci-dessus). Si le manuscrit est introuvable, Manuce
+  vous demandera où il se trouve.
+- `origin` (sur chaque section importée) :
+  - `signature` : `title` et `start` (60 premiers caractères du texte) tels
+    qu'importés, pour retrouver la section dans une nouvelle version ;
+  - `fingerprint` : empreinte du texte importé, pour détecter les corrections
+    faites dans Manuce ;
+  - `split` : `true` si la section vient d'une coupe faite dans Manuce ;
+  - `absorbed` : signatures des sections fusionnées dans celle-ci.
+
+Une section sans `origin` a été créée dans Manuce : un réimport la conserve.
+
+## Données transmises aux thèmes
+
+À l'export, `manuce-core` produit une structure dérivée (`RenderData`, voir
+`export/prepare.rs`) que reçoivent les thèmes Typst : `meta`, `labels`,
+`layout` (dimensions en millimètres), `pages`, `lead` (dédicaces en tête),
+`chapters` (avec `label`, `number`, `toc`, `first_body`) et `scene_break`.
+Le premier mot de chaque chapitre y est isolé dans un fragment marqué
+`lead: true`, que le thème peut composer en petites capitales.

@@ -1,0 +1,26 @@
+name: Bug / Problème
+description: Something does not work as expected / Quelque chose ne marche pas comme prévu
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Que s'est-il passé ?
+      description: What you did, what you expected, what you got. Screenshots help. / Ce que vous avez fait, ce que vous attendiez, ce que vous avez obtenu.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Manuce version / Version de Manuce
+      placeholder: "0.5.0"
+  - type: dropdown
+    id: os
+    attributes:
+      label: System / Système
+      options: [macOS (Apple Silicon), macOS (Intel), Windows, Linux]
+  - type: textarea
+    id: files
+    attributes:
+      label: Files / Fichiers
+      description: If a manuscript imports badly, attach an anonymised sample (replace the text, keep the styles). / Si un manuscrit s'importe mal, joignez un extrait anonymisé (remplacez le texte, gardez les styles).

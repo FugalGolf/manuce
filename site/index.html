@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manuce: free, open-source book formatting</title>
+  <meta name="description" content="Turn a Word or Markdown manuscript into an EPUB ebook and a print-ready PDF. Free and open source, for macOS, Windows and Linux. An alternative to Vellum and Atticus.">
+  <!-- Dépôt GitHub « propriétaire/nom ». Vide : déduit de l'adresse propriétaire.github.io/nom. -->
+  <meta name="manuce-repo" content="">
+  <meta property="og:title" content="Manuce: free, open-source book formatting">
+  <meta property="og:description" content="Word or Markdown manuscript → EPUB and print-ready PDF. Free, open source, offline. macOS, Windows, Linux.">
+  <meta property="og:image" content="img/editor-en.png">
+  <link rel="icon" href="img/icon.png">
+  <style>
+    @font-face { font-family: "Libertinus Serif"; src: url(fonts/libertinus-serif-regular.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+    @font-face { font-family: "Libertinus Serif"; src: url(fonts/libertinus-serif-italic.woff2) format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+    @font-face { font-family: "Libertinus Serif"; src: url(fonts/libertinus-serif-semibolditalic.woff2) format("woff2"); font-weight: 600; font-style: italic; font-display: swap; }
+
+    :root {
+      --paper: #f7f4ee;
+      --paper-2: #efe9df;
+      --card: #fffdf9;
+      --ink: #2a2320;
+      --muted: #6f625b;
+      --rust: #8a3b2b;
+      --rust-dark: #6f2e21;
+      --line: #e2d8ca;
+      --serif: "Libertinus Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+    a { color: var(--rust); }
+    img { max-width: 100%; display: block; }
+    .wrap { width: min(1120px, 92vw); margin: 0 auto; }
+
+    /* Langue : on n'affiche que les textes de la langue choisie. */
+    html[data-lang="en"] [lang="fr"], html[data-lang="fr"] [lang="en"] { display: none !important; }
+
+    header.top { display: flex; align-items: center; gap: 14px; padding: 22px 0; }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); }
+    .brand img { width: 34px; height: 34px; }
+    .brand span { font: italic 600 1.6rem/1 var(--serif); color: var(--rust); }
+    header.top .spacer { flex: 1; }
+    header.top nav { display: flex; gap: 18px; align-items: center; font-size: 0.95rem; }
+    header.top nav a { color: var(--muted); text-decoration: none; }
+    header.top nav a:hover { color: var(--rust); }
+    .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+    .lang-switch button { border: 0; background: transparent; padding: 4px 11px; font: 600 0.8rem/1.4 var(--sans); color: var(--muted); cursor: pointer; }
+    .lang-switch button[aria-pressed="true"] { background: var(--rust); color: #fff; }
+
+    .hero { text-align: center; padding: 56px 0 28px; }
+    .hero h1 { font: italic 600 clamp(2.6rem, 6vw, 4.4rem)/1.05 var(--serif); margin: 0 0 18px; letter-spacing: -0.01em; }
+    .hero h1 em { color: var(--rust); font-style: italic; }
+    .hero p.lead { font-size: 1.2rem; color: var(--muted); max-width: 640px; margin: 0 auto 30px; }
+    .actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .button { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+    .button.primary { background: var(--rust); border-color: var(--rust); color: #fff; }
+    .button.primary:hover { background: var(--rust-dark); }
+    .button small { font-weight: 400; opacity: 0.8; }
+    .hero .note { margin-top: 14px; font-size: 0.88rem; color: var(--muted); }
+
+    .shot { margin: 34px auto 0; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px -20px rgba(60, 30, 20, 0.35), 0 0 0 1px rgba(60, 30, 20, 0.08); background: #fff; }
+
+    section { padding: 72px 0 8px; }
+    section h2 { font: italic 600 2.2rem/1.15 var(--serif); margin: 0 0 10px; text-align: center; }
+    section p.sub { text-align: center; color: var(--muted); margin: 0 auto 36px; max-width: 620px; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 18px; }
+    .card h3 { font: italic 600 1.3rem/1.2 var(--serif); margin: 0 0 8px; color: var(--rust); }
+    .card p { margin: 0; color: #4b403a; font-size: 0.97rem; }
+
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 8px; }
+    .pair figure { margin: 0; }
+    /* Les images de ce bloc ont déjà leur fond et leur ombre. */
+    .pair .shot { margin: 0; box-shadow: none; background: transparent; border-radius: 0; }
+    .table-scroll { overflow-x: auto; border-radius: 12px; }
+    .pair figcaption { text-align: center; color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+
+    table.compare { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 0.97rem; }
+    .compare th, .compare td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+    .compare thead th { font: italic 600 1.2rem/1.2 var(--serif); background: var(--paper-2); }
+    .compare thead th.us { color: var(--rust); }
+    .compare td.us { background: #fbf3ec; font-weight: 600; }
+    .compare tr:last-child td { border-bottom: 0; }
+    .fineprint { font-size: 0.82rem; color: var(--muted); margin-top: 10px; text-align: center; }
+
+    .faq { max-width: 760px; margin: 0 auto; }
+    .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
+    .faq summary { cursor: pointer; font-weight: 600; }
+    .faq details p { margin: 10px 0 2px; color: #4b403a; }
+
+    .story { max-width: 680px; margin: 0 auto; text-align: center; font: 1.25rem/1.6 var(--serif); color: #4b403a; }
+    .story .rule { width: 80px; height: 2px; background: var(--rust); margin: 0 auto 26px; }
+
+    footer { margin-top: 80px; padding: 30px 0 50px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+
+    @media (max-width: 760px) {
+      .pair { grid-template-columns: 1fr; }
+      header.top nav a.hide-sm { display: none; }
+      .compare { font-size: 0.85rem; min-width: 520px; }
+      .compare th, .compare td { padding: 9px 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="#"><img src="img/icon.png" alt=""><span>Manuce</span></a>
+      <span class="spacer"></span>
+      <nav>
+        <a class="hide-sm" href="#features"><span lang="en">Features</span><span lang="fr">Fonctions</span></a>
+        <a class="hide-sm" href="#compare"><span lang="en">Compare</span><span lang="fr">Comparer</span></a>
+        <a class="hide-sm" href="#faq">FAQ</a>
+        <a class="repo-link" href="#">GitHub</a>
+        <span class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-set-lang="fr" aria-pressed="false">FR</button>
+        </span>
+      </nav>
+    </header>
+
+    <div class="hero">
+      <h1>
+        <span lang="en">Beautiful books, <em>free</em> for everyone.</span>
+        <span lang="fr">De beaux livres, <em>gratuitement</em>.</span>
+      </h1>
+      <p class="lead">
+        <span lang="en">Manuce turns your Word or Markdown manuscript into an EPUB ebook and a print-ready PDF. Free and open source, for macOS, Windows and Linux. No account, no subscription, works offline.</span>
+        <span lang="fr">Manuce transforme votre manuscrit Word ou Markdown en ebook EPUB et en PDF prêt pour l'impression. Libre et gratuit, pour macOS, Windows et Linux. Sans compte, sans abonnement, sans connexion.</span>
+      </p>
+      <div class="actions">
+        <a class="button primary" id="download" href="#">
+          <span lang="en">Download</span><span lang="fr">Télécharger</span>
+          <small id="download-os"></small>
+        </a>
+        <a class="button releases-link" href="#">
+          <span lang="en">All downloads</span><span lang="fr">Tous les téléchargements</span>
+        </a>
+      </div>
+      <p class="note">
+        <span lang="en">Version <span class="version">0.5</span> · GPL-3.0 · An alternative to Vellum and Atticus</span>
+        <span lang="fr">Version <span class="version">0.5</span> · GPL-3.0 · Une alternative à Vellum et Atticus</span>
+      </p>
+      <div class="shot">
+        <img lang="en" src="img/editor-en.png" alt="Manuce: chapters on the left, the text editor in the middle, the book settings on the right" width="1320" height="860">
+        <img lang="fr" src="img/editor-fr.png" alt="Manuce : les chapitres à gauche, l'éditeur au centre, les réglages du livre à droite" width="1320" height="860">
+      </div>
+    </div>
+
+    <section id="features">
+      <h2><span lang="en">From manuscript to bookstore</span><span lang="fr">Du manuscrit à la librairie</span></h2>
+      <p class="sub">
+        <span lang="en">Everything a self-published author needs, without the price tag.</span>
+        <span lang="fr">Tout ce qu'il faut à un auteur autoédité, sans le prix.</span>
+      </p>
+      <div class="grid">
+        <div class="card">
+          <h3><span lang="en">A clean import</span><span lang="fr">Un import propre</span></h3>
+          <p lang="en">Chapters, scene breaks, dedication, acknowledgments, italics, links and footnotes are recognised in your .docx. Change the manuscript later and reimport it without losing your settings.</p>
+          <p lang="fr">Chapitres, changements de scène, dédicace, remerciements, italiques, liens et notes sont reconnus dans votre .docx. Modifiez le manuscrit plus tard et réimportez-le sans perdre vos réglages.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Careful typography</span><span lang="fr">Une typographie soignée</span></h3>
+          <p lang="en">Curly quotes, em dashes, ellipses, French spacing rules, drop caps, scene ornaments, hyphenation, no widows or orphans. Chapters always start on a right-hand page.</p>
+          <p lang="fr">Guillemets, apostrophes courbes, tirets cadratins, espaces fines, lettrines, ornements de scène, césure, ni veuves ni orphelines. Les chapitres commencent toujours sur une belle page.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Print-ready PDF</span><span lang="fr">PDF prêt à imprimer</span></h3>
+          <p lang="en">Six trim sizes and an inside margin adjusted to the page count, following Amazon KDP's rules, typeset by the Typst engine.</p>
+          <p lang="fr">Six formats et une marge intérieure ajustée au nombre de pages selon les règles d'Amazon KDP, composés par le moteur Typst.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">One EPUB per store</span><span lang="fr">Un EPUB par boutique</span></h3>
+          <p lang="en">EPUB 3 that passes EPUBCheck. Store links point to Amazon in the Kindle file and to Kobo in the Kobo file, in a single export.</p>
+          <p lang="fr">EPUB 3 validé par EPUBCheck. Les liens boutiques pointent vers Amazon dans le fichier Kindle et vers Kobo dans le fichier Kobo, en un seul export.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">The print cover</span><span lang="fr">La couverture papier</span></h3>
+          <p lang="en">Spine width from the page count and paper, bleed, a free barcode area: a full cover PDF ready to upload, or a template for your designer.</p>
+          <p lang="fr">Dos calculé selon le nombre de pages et le papier, fond perdu, zone du code-barres : une couverture complète prête à téléverser, ou un gabarit pour votre graphiste.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Check before you publish</span><span lang="fr">Vérifier avant de publier</span></h3>
+          <p lang="en">Wrong ISBN, missing metadata, forgotten TODOs, repeated words, unclosed quotes, cover resolution, page count. One click takes you to the passage.</p>
+          <p lang="fr">ISBN faux, métadonnées manquantes, TODO oubliés, mots répétés, guillemets non refermés, définition de la couverture, nombre de pages. Un clic mène au passage.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Your proofreader uses Word</span><span lang="fr">Votre correcteur travaille sous Word</span></h3>
+          <p lang="en">Export a clean .docx with real footnotes, then reimport the corrections, tracked changes included, while keeping your layout.</p>
+          <p lang="fr">Exportez un .docx propre avec de vraies notes de bas de page, puis réimportez les corrections, modifications suivies comprises, en gardant votre mise en page.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Never lose your work</span><span lang="fr">Ne jamais rien perdre</span></h3>
+          <p lang="en">Autosave, a recovery copy and dated versions to go back to yesterday. An open, documented file format: you are never locked in.</p>
+          <p lang="fr">Enregistrement automatique, copie de secours et versions datées pour revenir à hier. Un format de fichier ouvert et documenté : vous n'êtes jamais prisonnier.</p>
+        </div>
+      </div>
+
+      <div class="pair" style="margin-top: 34px">
+        <figure>
+          <div class="shot">
+            <img lang="en" src="img/print-en.png" alt="Two facing pages of the print PDF, with a drop cap and a scene ornament" loading="lazy">
+            <img lang="fr" src="img/print-fr.png" alt="Double page du PDF imprimé, avec lettrine et ornement de scène" loading="lazy">
+          </div>
+          <figcaption><span lang="en">A spread from the print PDF, with a drop cap</span><span lang="fr">Une double page du PDF imprimé, avec lettrine</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot">
+            <img lang="en" src="img/cover-en.png" alt="Full print cover" loading="lazy">
+            <img lang="fr" src="img/cover-fr.png" alt="Couverture papier complète" loading="lazy">
+          </div>
+          <figcaption><span lang="en">The full cover, with the spine calculated</span><span lang="fr">La couverture complète, dos calculé</span></figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="compare">
+      <h2><span lang="en">How it compares</span><span lang="fr">La comparaison</span></h2>
+      <p class="sub">
+        <span lang="en">Vellum and Atticus are good tools. Manuce wants the same quality to be free.</span>
+        <span lang="fr">Vellum et Atticus sont de bons outils. Manuce veut la même qualité, gratuitement.</span>
+      </p>
+      <div class="table-scroll">
+      <table class="compare">
+        <thead>
+          <tr><th></th><th class="us">Manuce</th><th>Vellum</th><th>Atticus</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th><span lang="en">Price</span><span lang="fr">Prix</span></th>
+            <td class="us"><span lang="en">Free</span><span lang="fr">Gratuit</span></td>
+            <td>$199.99 – $249.99</td>
+            <td>$147</td>
+          </tr>
+          <tr>
+            <th><span lang="en">Systems</span><span lang="fr">Systèmes</span></th>
+            <td class="us">macOS, Windows, Linux</td>
+            <td><span lang="en">macOS only</span><span lang="fr">macOS seulement</span></td>
+            <td><span lang="en">Any (runs in the browser)</span><span lang="fr">Tous (dans le navigateur)</span></td>
+          </tr>
+          <tr>
+            <th><span lang="en">Works offline</span><span lang="fr">Sans connexion</span></th>
+            <td class="us"><span lang="en">Yes</span><span lang="fr">Oui</span></td>
+            <td><span lang="en">Yes</span><span lang="fr">Oui</span></td>
+            <td><span lang="en">Needs a connection</span><span lang="fr">Connexion nécessaire</span></td>
+          </tr>
+          <tr>
+            <th><span lang="en">Links per store in one project</span><span lang="fr">Liens par boutique dans un projet</span></th>
+            <td class="us"><span lang="en">Yes</span><span lang="fr">Oui</span></td>
+            <td><span lang="en">Yes</span><span lang="fr">Oui</span></td>
+            <td><span lang="en">No</span><span lang="fr">Non</span></td>
+          </tr>
+          <tr>
+            <th><span lang="en">Open file format</span><span lang="fr">Format de fichier ouvert</span></th>
+            <td class="us"><span lang="en">Yes (documented JSON)</span><span lang="fr">Oui (JSON documenté)</span></td>
+            <td><span lang="en">No</span><span lang="fr">Non</span></td>
+            <td><span lang="en">No</span><span lang="fr">Non</span></td>
+          </tr>
+          <tr>
+            <th><span lang="en">Open source</span><span lang="fr">Open source</span></th>
+            <td class="us"><span lang="en">Yes (GPL-3.0)</span><span lang="fr">Oui (GPL-3.0)</span></td>
+            <td><span lang="en">No</span><span lang="fr">Non</span></td>
+            <td><span lang="en">No</span><span lang="fr">Non</span></td>
+          </tr>
+          <tr>
+            <th><span lang="en">Number of themes</span><span lang="fr">Nombre de thèmes</span></th>
+            <td class="us"><span lang="en">2 for now</span><span lang="fr">2 pour l'instant</span></td>
+            <td><span lang="en">Many</span><span lang="fr">Beaucoup</span></td>
+            <td><span lang="en">Many</span><span lang="fr">Beaucoup</span></td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="fineprint">
+        <span lang="en">Prices and features of Vellum and Atticus as of December 2026, from their websites and user reviews.</span>
+        <span lang="fr">Prix et fonctions de Vellum et Atticus en décembre 2026, d'après leurs sites et les avis d'utilisateurs.</span>
+      </p>
+    </section>
+
+    <section id="faq">
+      <h2>FAQ</h2>
+      <div class="faq">
+        <details>
+          <summary><span lang="en">Is it really free?</span><span lang="fr">C'est vraiment gratuit ?</span></summary>
+          <p lang="en">Yes, with no paid tier. Manuce is free software under the GPL-3.0 license. The books you make with it are entirely yours.</p>
+          <p lang="fr">Oui, sans version payante. Manuce est un logiciel libre sous licence GPL-3.0. Les livres que vous faites avec sont entièrement à vous.</p>
+        </details>
+        <details>
+          <summary><span lang="en">Where can I publish the files?</span><span lang="fr">Où puis-je publier les fichiers ?</span></summary>
+          <p lang="en">The EPUB works with Amazon KDP, Apple Books, Kobo, Google Play Books and Barnes &amp; Noble. The PDF and the cover follow Amazon KDP's print rules; other printers accept them too if the trim size matches.</p>
+          <p lang="fr">L'EPUB fonctionne avec Amazon KDP, Apple Books, Kobo, Google Play Livres et Barnes &amp; Noble. Le PDF et la couverture suivent les règles d'impression d'Amazon KDP ; d'autres imprimeurs les acceptent aussi si le format correspond.</p>
+        </details>
+        <details>
+          <summary><span lang="en">My Mac says the app can't be opened</span><span lang="fr">Mon Mac refuse d'ouvrir l'application</span></summary>
+          <p lang="en">Manuce is not notarized by Apple yet. Open it once, then go to System Settings › Privacy &amp; Security and click “Open Anyway”. You only need to do this the first time.</p>
+          <p lang="fr">Manuce n'est pas encore notarisé par Apple. Ouvrez-le une fois, puis allez dans Réglages Système › Confidentialité et sécurité et cliquez sur « Ouvrir quand même ». Il ne faut le faire que la première fois.</p>
+        </details>
+        <details>
+          <summary><span lang="en">Do I have to write in Manuce?</span><span lang="fr">Faut-il écrire dans Manuce ?</span></summary>
+          <p lang="en">No. Write in Word, LibreOffice, Google Docs (exported as .docx), Scrivener or any Markdown editor. Manuce is for the layout; its editor is there for corrections.</p>
+          <p lang="fr">Non. Écrivez dans Word, LibreOffice, Google Docs (exporté en .docx), Scrivener ou un éditeur Markdown. Manuce sert à la mise en page ; son éditeur est là pour les corrections.</p>
+        </details>
+        <details>
+          <summary><span lang="en">How can I help?</span><span lang="fr">Comment aider ?</span></summary>
+          <p lang="en">Try it on a real book and report what goes wrong, send a manuscript that imports badly, design a theme, or translate the interface. See the contributing guide on GitHub.</p>
+          <p lang="fr">Essayez-le sur un vrai livre et signalez ce qui ne va pas, envoyez un manuscrit qui s'importe mal, créez un thème ou traduisez l'interface. Voir le guide de contribution sur GitHub.</p>
+        </details>
+      </div>
+    </section>
+
+    <section>
+      <div class="story">
+        <div class="rule"></div>
+        <p lang="en">Manuce is named after Aldus Manutius, the Venetian printer who, around 1500, introduced italic type and small, affordable books that people could carry with them. Five centuries later, the idea is the same: good books should not be a luxury.</p>
+        <p lang="fr">Manuce doit son nom à Alde Manuce, l'imprimeur vénitien qui, vers 1500, introduisit l'italique et des livres de petit format, bon marché, que l'on pouvait emporter partout. Cinq siècles plus tard, l'idée est la même : un beau livre ne devrait pas être un luxe.</p>
+      </div>
+    </section>
+
+    <footer>
+      <span>Manuce · <span lang="en">free software under the</span><span lang="fr">logiciel libre sous licence</span> GPL-3.0-or-later</span>
+      <span><a class="repo-link" href="#">GitHub</a> · <a class="releases-link" href="#"><span lang="en">Downloads</span><span lang="fr">Téléchargements</span></a> · <a href="fonts/OFL.txt">Libertinus Serif (OFL)</a></span>
+    </footer>
+  </div>
+
+  <script>
+    // Langue : choix enregistré, sinon celle du navigateur.
+    const html = document.documentElement;
+    function setLang(lang) {
+      html.dataset.lang = lang;
+      html.lang = lang;
+      document.querySelectorAll("[data-set-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setLang === lang)));
+      try { localStorage.setItem("manuce-site-lang", lang); } catch {}
+      updateDownloadLabel();
+    }
+    document.querySelectorAll("[data-set-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.setLang)));
+
+    // Dépôt : balise meta, sinon déduit de l'adresse « propriétaire.github.io/nom ».
+    let repo = document.querySelector('meta[name="manuce-repo"]').content.trim();
+    const host = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (!repo && host) {
+      const name = location.pathname.split("/").filter(Boolean)[0];
+      repo = `${host[1]}/${name || host[1] + ".github.io"}`;
+    }
+    const repoUrl = repo ? `https://github.com/${repo}` : "#";
+    const releasesUrl = repo ? `${repoUrl}/releases/latest` : "#";
+    document.querySelectorAll(".repo-link").forEach((a) => (a.href = repoUrl));
+    document.querySelectorAll(".releases-link").forEach((a) => (a.href = releasesUrl));
+    const download = document.getElementById("download");
+    download.href = releasesUrl;
+
+    // Le bon installateur pour ce système, d'après la dernière version publiée.
+    const ua = navigator.userAgent;
+    const os = /Windows/.test(ua) ? "windows" : /Mac OS X|Macintosh/.test(ua) ? "mac" : /Linux|X11/.test(ua) && !/Android/.test(ua) ? "linux" : null;
+    const osNames = { windows: "Windows", mac: "macOS", linux: "Linux" };
+    function updateDownloadLabel() {
+      document.getElementById("download-os").textContent = os ? (html.dataset.lang === "fr" ? `pour ${osNames[os]}` : `for ${osNames[os]}`) : "";
+    }
+    if (repo) {
+      fetch(`https://api.github.com/repos/${repo}/releases/latest`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((release) => {
+          document.querySelectorAll(".version").forEach((v) => (v.textContent = release.tag_name.replace(/^v/, "")));
+          const assets = release.assets || [];
+          const pick = (re) => assets.find((a) => re.test(a.name));
+          let asset = null;
+          if (os === "windows") asset = pick(/x64-setup\.exe$/) || pick(/\.msi$/);
+          // Les Mac récents sont presque tous Apple Silicon ; « Tous les téléchargements » propose Intel.
+          if (os === "mac") asset = pick(/aarch64\.dmg$/) || pick(/\.dmg$/);
+          if (os === "linux") asset = pick(/\.AppImage$/);
+          if (asset) download.href = asset.browser_download_url;
+        })
+        .catch(() => {});
+    }
+
+    let saved = null;
+    try { saved = localStorage.getItem("manuce-site-lang"); } catch {}
+    setLang(saved || ((navigator.language || "en").toLowerCase().startsWith("fr") ? "fr" : "en"));
+  </script>
+</body>
+</html>

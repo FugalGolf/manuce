@@ -1,0 +1,492 @@
+//! Préparation commune aux exports EPUB et PDF.
+//!
+//! On part du livre tel qu'enregistré et on produit une version « prête à
+//! composer » : typographie appliquée, chapitres numérotés, libellés
+//! traduits, pages de copyright rédigées, marges calculées. Le thème
+//! imprimé reçoit exactement cette structure en JSON (voir `docs/FORMAT.md`).
+
+use chrono::Datelike;
+use serde::Serialize;
+
+use crate::Error;
+use crate::model::{Block, Book, ChapterKind, Inline, Link, SceneBreakStyle, Store, primary_language, region};
+use crate::themes::{self, Theme};
+use crate::typography::{self, NBSP, THIN_NBSP, TypoOptions};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Print,
+    Ebook,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderData {
+    pub meta: RenderMeta,
+    pub labels: Labels,
+    pub layout: Layout,
+    pub pages: RenderPages,
+    /// Sections placées avant la table des matières (dédicace, épigraphe).
+    pub lead: Vec<RenderChapter>,
+    pub chapters: Vec<RenderChapter>,
+    /// Ornement des changements de scène (vide pour un filet ou une ligne blanche).
+    pub scene_break: String,
+    /// `glyph`, `line` ou `blank`.
+    pub scene_break_style: &'static str,
+    /// Hauteur des lettrines en lignes (0 : pas de lettrine).
+    pub drop_cap_lines: u8,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderMeta {
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub author: String,
+    pub publisher: Option<String>,
+    /// Langue principale (`fr`).
+    pub lang: String,
+    /// Région éventuelle (`CH`).
+    pub region: Option<String>,
+    /// Code complet (`fr-CH`).
+    pub language_tag: String,
+    pub year: i32,
+    pub isbn: Option<String>,
+    pub identifier: String,
+    pub description: Option<String>,
+    /// Lignes de la page de copyright.
+    pub copyright: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Labels {
+    pub chapter: String,
+    pub contents: String,
+    pub rights: String,
+    pub published_by: String,
+    pub credit: String,
+    pub scene_break: String,
+    pub start: String,
+    pub cover: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Layout {
+    pub width_mm: f32,
+    pub height_mm: f32,
+    pub inner_mm: f32,
+    pub outer_mm: f32,
+    pub top_mm: f32,
+    pub bottom_mm: f32,
+    pub font_size_pt: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderPages {
+    pub title_page: bool,
+    pub copyright_page: bool,
+    pub toc: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RenderChapter {
+    pub id: String,
+    pub kind: ChapterKind,
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    /// « Chapitre 3 », ou rien pour un prologue.
+    pub label: Option<String>,
+    pub number: Option<u32>,
+    /// Apparaît dans la table des matières.
+    pub toc: bool,
+    /// Premier chapitre du corps du livre (la numérotation des pages repart à 1).
+    pub first_body: bool,
+    /// Le premier paragraphe commence par une lettrine (son premier fragment,
+    /// marqué `lead`, commence par une lettre).
+    pub drop_cap: bool,
+    pub blocks: Vec<Block>,
+}
+
+impl RenderChapter {
+    /// Titre à afficher dans une table des matières.
+    pub fn toc_title(&self) -> Option<&str> {
+        self.title.as_deref().or(self.label.as_deref())
+    }
+}
+
+pub fn labels_for(lang: &str) -> Labels {
+    let l =
+        |chapter: &str, contents: &str, rights: &str, published_by: &str, credit: &str, scene: &str, start: &str| {
+            Labels {
+                chapter: chapter.into(),
+                contents: contents.into(),
+                rights: rights.into(),
+                published_by: published_by.into(),
+                credit: credit.into(),
+                scene_break: scene.into(),
+                start: start.into(),
+                cover: String::new(),
+            }
+        };
+    let lang = primary_language(lang);
+    let cover = match lang.as_str() {
+        "en" => "Cover",
+        "de" => "Umschlag",
+        "es" => "Cubierta",
+        "it" => "Copertina",
+        _ => "Couverture",
+    };
+    let labels = match lang.as_str() {
+        "en" => l(
+            "Chapter",
+            "Contents",
+            "All rights reserved.",
+            "Published by",
+            "Typeset with Manuce, free and open-source software.",
+            "Scene break",
+            "Start",
+        ),
+        "de" => l(
+            "Kapitel",
+            "Inhalt",
+            "Alle Rechte vorbehalten.",
+            "Herausgegeben von",
+            "Gesetzt mit Manuce, freier Software.",
+            "Szenenwechsel",
+            "Beginn",
+        ),
+        "es" => l(
+            "Capítulo",
+            "Índice",
+            "Todos los derechos reservados.",
+            "Publicado por",
+            "Maquetado con Manuce, software libre.",
+            "Cambio de escena",
+            "Inicio",
+        ),
+        "it" => l(
+            "Capitolo",
+            "Indice",
+            "Tutti i diritti riservati.",
+            "Pubblicato da",
+            "Impaginato con Manuce, software libero.",
+            "Cambio di scena",
+            "Inizio",
+        ),
+        _ => l(
+            "Chapitre",
+            "Table des matières",
+            "Tous droits réservés.",
+            "Édité par",
+            "Mise en page réalisée avec Manuce, logiciel libre.",
+            "Changement de scène",
+            "Début",
+        ),
+    };
+    Labels { cover: cover.into(), ..labels }
+}
+
+/// Marges de départ selon la largeur du livre. La marge intérieure (petit
+/// fond) est ensuite ajustée au nombre de pages : voir [`kdp_min_inner_mm`].
+pub fn base_layout(book: &Book) -> Layout {
+    let (w, h) = book.settings.trim.size_mm();
+    let (inner, outer, top, bottom) = if w <= 135.0 {
+        (18.0, 13.0, 15.0, 17.0)
+    } else if w <= 150.0 {
+        (19.0, 15.0, 16.0, 18.0)
+    } else {
+        (21.0, 17.0, 18.0, 20.0)
+    };
+    Layout {
+        width_mm: w,
+        height_mm: h,
+        inner_mm: inner,
+        outer_mm: outer,
+        top_mm: top,
+        bottom_mm: bottom,
+        font_size_pt: book.settings.font_size_pt.clamp(8.0, 16.0),
+    }
+}
+
+/// Marge intérieure minimale exigée par Amazon KDP selon le nombre de pages.
+pub fn kdp_min_inner_mm(pages: usize) -> f32 {
+    let inches = match pages {
+        0..=150 => 0.375,
+        151..=300 => 0.5,
+        301..=500 => 0.625,
+        501..=700 => 0.75,
+        _ => 0.875,
+    };
+    inches * 25.4 + 0.5 // une petite marge de sécurité
+}
+
+/// Met le premier mot d'un paragraphe à part pour que le thème puisse le
+/// composer en petites capitales.
+fn add_lead(inlines: &mut Vec<Inline>) {
+    let Some(Inline::Text { text, italic, bold, small_caps, lead: false, link }) = inlines.first().cloned() else {
+        return;
+    };
+    if !text.chars().next().is_some_and(char::is_alphabetic) {
+        return; // dialogue (« — Bonjour »), guillemet… : pas de lettrine de mot
+    }
+    let end = text
+        .char_indices()
+        .find(|(_, c)| !(c.is_alphanumeric() || matches!(c, '’' | '\'' | '-')))
+        .map(|(i, _)| i)
+        .unwrap_or(text.len());
+    let (word, rest) = text.split_at(end);
+    let mut replacement =
+        vec![Inline::Text { text: word.to_string(), italic, bold, small_caps, lead: true, link: link.clone() }];
+    if !rest.is_empty() {
+        replacement.push(Inline::Text { text: rest.to_string(), italic, bold, small_caps, lead: false, link });
+    }
+    inlines.splice(0..1, replacement);
+}
+
+fn copyright_lines(book: &Book, target: Target, labels: &Labels, year: i32, typo: &TypoOptions) -> Vec<String> {
+    let m = &book.metadata;
+    let mut lines = Vec::new();
+    if let Some(notice) = m.copyright_notice.as_deref().filter(|n| !n.trim().is_empty()) {
+        lines.extend(notice.lines().map(|l| typography::apply_str(l.trim(), typo)));
+    } else {
+        if m.author.trim().is_empty() {
+            lines.push(format!("© {year}"));
+        } else {
+            lines.push(format!("© {year} {}", m.author.trim()));
+        }
+        lines.push(labels.rights.clone());
+        let isbn = match target {
+            Target::Print => m.isbn_print.as_deref(),
+            Target::Ebook => m.isbn_ebook.as_deref(),
+        };
+        if let Some(isbn) = isbn.filter(|s| !s.trim().is_empty()) {
+            lines.push(format!(
+                "ISBN{}: {}",
+                if primary_language(&m.language) == "fr" { NBSP.to_string() } else { String::new() },
+                isbn.trim()
+            ));
+        }
+        if let Some(publisher) = m.publisher.as_deref().filter(|s| !s.trim().is_empty()) {
+            lines.push(format!("{} {}", labels.published_by, publisher.trim()));
+        }
+    }
+    if book.settings.pages.credit {
+        lines.push(labels.credit.clone());
+    }
+    lines
+}
+
+/// Prépare le livre pour un export.
+pub fn prepare(book: &Book, target: Target) -> Result<RenderData, Error> {
+    prepare_for(book, target, None)
+}
+
+/// Les liens du texte, pour une cible : aucun sur papier ; dans un ebook, les
+/// liens boutique prennent l'adresse de la boutique visée (ou l'adresse par
+/// défaut), et disparaissent s'il n'y en a pas.
+fn resolve_links(inlines: &mut [Inline], book: &Book, target: Target, store: Option<Store>) {
+    for inline in inlines {
+        if let Inline::Text { link, .. } = inline {
+            *link = match (target, link.take()) {
+                (Target::Print, _) | (_, None) => None,
+                (Target::Ebook, Some(Link::Url(url))) => {
+                    Some(url.trim().to_string()).filter(|u| !u.is_empty()).map(Link::Url)
+                }
+                (Target::Ebook, Some(Link::Store { store: id })) => book
+                    .store_links
+                    .iter()
+                    .find(|l| l.id == id)
+                    .and_then(|l| l.url_for(store))
+                    .map(|u| Link::Url(u.trim().to_string())),
+            };
+        }
+    }
+}
+
+/// Prépare le livre pour une cible et, pour un ebook, une boutique
+/// (`None` : EPUB générique).
+pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<RenderData, Error> {
+    let theme: &Theme = themes::get(&book.settings.theme)?;
+    let m = &book.metadata;
+    let thin = match target {
+        Target::Print => THIN_NBSP,
+        Target::Ebook => NBSP,
+    };
+    let typo = TypoOptions::for_language(&m.language, &book.settings.typography, thin);
+    let labels = labels_for(&m.language);
+    let year = m.year.unwrap_or_else(|| chrono::Local::now().year());
+    let opt = |s: &Option<String>| {
+        s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| typography::apply_str(s, &typo))
+    };
+
+    let mut number = 0u32;
+    let mut rendered: Vec<RenderChapter> = Vec::with_capacity(book.chapters.len());
+    for ch in &book.chapters {
+        let num = if ch.kind.can_be_numbered() && ch.numbered {
+            number += 1;
+            Some(number)
+        } else {
+            None
+        };
+        // Les paragraphes vides (laissés par l'éditeur) n'ont rien à faire dans le livre.
+        let mut blocks: Vec<Block> = ch
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::SceneBreak) || !b.plain_text().trim().is_empty())
+            .cloned()
+            .collect();
+        // Un changement de scène n'a de sens qu'entre deux passages de texte.
+        blocks.dedup_by(|a, b| matches!((a, b), (Block::SceneBreak, Block::SceneBreak)));
+        while matches!(blocks.first(), Some(Block::SceneBreak)) {
+            blocks.remove(0);
+        }
+        while matches!(blocks.last(), Some(Block::SceneBreak)) {
+            blocks.pop();
+        }
+        for block in blocks.iter_mut() {
+            if let Some(inlines) = block.inlines_mut() {
+                resolve_links(inlines, book, target, store);
+                *inlines = typography::apply(inlines, &typo);
+            }
+        }
+        let mut drop_cap = false;
+        if !ch.kind.is_ornamental()
+            && let Some(Block::Paragraph { inlines, align }) = blocks.first_mut()
+        {
+            add_lead(inlines);
+            drop_cap = book.settings.drop_cap.lines() > 0
+                && *align == crate::model::Align::Justify
+                && matches!(inlines.first(), Some(Inline::Text { lead: true, .. }));
+        }
+        let title = opt(&ch.title);
+        let label = num.map(|n| format!("{} {n}", labels.chapter));
+        rendered.push(RenderChapter {
+            id: ch.id.clone(),
+            kind: ch.kind,
+            toc: !ch.kind.is_ornamental() && (title.is_some() || label.is_some()),
+            title,
+            subtitle: opt(&ch.subtitle),
+            label,
+            number: num,
+            first_body: false,
+            drop_cap,
+            blocks,
+        });
+    }
+
+    let lead_len = rendered.iter().take_while(|c| c.kind.is_ornamental()).count();
+    let chapters = rendered.split_off(lead_len);
+    let lead = rendered;
+    let mut chapters = chapters;
+    if let Some(first) = chapters.first_mut() {
+        first.first_body = true;
+    }
+
+    let pages = &book.settings.pages;
+    Ok(RenderData {
+        meta: RenderMeta {
+            title: typography::apply_str(m.title.trim(), &typo),
+            subtitle: opt(&m.subtitle),
+            author: m.author.trim().to_string(),
+            publisher: opt(&m.publisher),
+            lang: primary_language(&m.language),
+            region: region(&m.language),
+            language_tag: m.language.clone(),
+            year,
+            isbn: match target {
+                Target::Print => m.isbn_print.clone(),
+                Target::Ebook => m.isbn_ebook.clone(),
+            }
+            .filter(|s| !s.trim().is_empty()),
+            identifier: m.identifier.clone(),
+            description: opt(&m.description),
+            copyright: copyright_lines(book, target, &labels, year, &typo),
+        },
+        layout: base_layout(book),
+        pages: RenderPages {
+            title_page: pages.title_page,
+            copyright_page: pages.copyright_page,
+            toc: match target {
+                Target::Print => pages.toc_print,
+                Target::Ebook => pages.toc_ebook,
+            },
+        },
+        labels,
+        lead,
+        chapters,
+        scene_break: match book.settings.scene_break {
+            SceneBreakStyle::Theme => theme.scene_break.to_string(),
+            other => other.glyphs().unwrap_or_default().to_string(),
+        },
+        scene_break_style: match book.settings.scene_break {
+            SceneBreakStyle::Line => "line",
+            SceneBreakStyle::Blank => "blank",
+            _ => "glyph",
+        },
+        drop_cap_lines: book.settings.drop_cap.lines(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Chapter, Metadata};
+
+    fn sample() -> Book {
+        let mut book = Book::new("Titre", "Autrice");
+        book.metadata =
+            Metadata { title: "Titre".into(), author: "Autrice".into(), year: Some(2026), ..Metadata::default() };
+        let ch = |kind, numbered, title: Option<&str>, text: &str| Chapter {
+            id: String::new(),
+            kind,
+            title: title.map(str::to_string),
+            subtitle: None,
+            numbered,
+            blocks: vec![Block::paragraph(text)],
+            origin: None,
+        };
+        book.chapters = vec![
+            ch(ChapterKind::Dedication, false, None, "À ma mère."),
+            ch(ChapterKind::Chapter, false, Some("Prologue"), "Il était une fois."),
+            ch(ChapterKind::Chapter, true, Some("Départ"), "— Bonjour !"),
+            ch(ChapterKind::Chapter, true, None, "L'aube vint."),
+            ch(ChapterKind::Acknowledgments, false, Some("Remerciements"), "Merci."),
+        ];
+        book.renumber_ids();
+        book
+    }
+
+    #[test]
+    fn numbering_and_lead() {
+        let data = prepare(&sample(), Target::Print).unwrap();
+        assert_eq!(data.lead.len(), 1);
+        assert_eq!(data.chapters.len(), 4);
+        assert!(data.chapters[0].first_body);
+        assert_eq!(data.chapters[0].label, None);
+        assert_eq!(data.chapters[1].label.as_deref(), Some("Chapitre 1"));
+        assert_eq!(data.chapters[2].label.as_deref(), Some("Chapitre 2"));
+        assert_eq!(data.chapters[2].toc_title(), Some("Chapitre 2"));
+        // Premier mot isolé : « Il », mais pas de mot isolé après un tiret de dialogue.
+        let first = |c: &RenderChapter| c.blocks[0].inlines().unwrap()[0].clone();
+        assert!(matches!(first(&data.chapters[0]), Inline::Text { lead: true, ref text, .. } if text == "Il"));
+        assert!(matches!(first(&data.chapters[1]), Inline::Text { lead: false, .. }));
+        assert!(matches!(first(&data.chapters[2]), Inline::Text { lead: true, ref text, .. } if text == "L’aube"));
+        assert_eq!(data.meta.copyright[0], "© 2026 Autrice");
+    }
+
+    #[test]
+    fn empty_paragraphs_and_stray_scene_breaks_are_dropped() {
+        let mut book = sample();
+        book.chapters[1].blocks.insert(0, Block::Paragraph { inlines: vec![], align: Default::default() });
+        book.chapters[1].blocks.push(Block::paragraph("  "));
+        book.chapters[1].blocks.insert(0, Block::SceneBreak);
+        book.chapters[1].blocks.push(Block::SceneBreak);
+        let data = prepare(&book, Target::Ebook).unwrap();
+        assert_eq!(data.chapters[0].blocks.len(), 1);
+        assert!(matches!(&data.chapters[0].blocks[0].inlines().unwrap()[0], Inline::Text { lead: true, .. }));
+    }
+
+    #[test]
+    fn kdp_gutter() {
+        assert!(kdp_min_inner_mm(120) < 10.5);
+        assert!(kdp_min_inner_mm(320) > 16.0);
+    }
+}

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/manuce-core", "crates/manuce-cli", "app/src-tauri"]
+# `cargo build` à la racine ne compile que le moteur et la ligne de commande
+# (pas besoin des dépendances système de l'interface graphique).
+default-members = ["crates/manuce-core", "crates/manuce-cli"]
+
+[workspace.package]
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.92"
+license = "GPL-3.0-or-later"
+authors = ["The Manuce contributors"]
+
+[profile.dev.package."*"]
+# Typst est lent en mode debug : on optimise les dépendances même en dev.
+opt-level = 2
