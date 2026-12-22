@@ -27,7 +27,7 @@ to publish on Amazon KDP, Apple Books, Kobo and with printers: a clean import of
 the manuscript, careful typography, files that pass the stores' checks, and a
 print cover with the right spine width. Your files stay on your computer.
 
-> **Status: 0.5, first public release.** Manuce already produces complete
+> **Status: 0.6.** Manuce already produces complete
 > books, but it is young: please [report anything that goes wrong](../../issues).
 
 ## What it does

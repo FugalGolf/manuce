@@ -2617,7 +2617,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "manuce-app"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "manuce-core",
  "serde",
@@ -2629,7 +2629,7 @@ dependencies = [
 
 [[package]]
 name = "manuce-cli"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "manuce-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "flate2",

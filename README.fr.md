@@ -28,7 +28,7 @@ imprimeur : un import propre du manuscrit, une typographie soignée, des
 fichiers acceptés par les boutiques et une couverture papier au bon dos. Vos
 fichiers restent sur votre ordinateur.
 
-> **État : 0.5, première version publique.** Manuce produit déjà des livres
+> **État : 0.6.** Manuce produit déjà des livres
 > complets, mais il est jeune : [signalez tout ce qui ne va pas](../../issues).
 
 ## Ce que fait Manuce
