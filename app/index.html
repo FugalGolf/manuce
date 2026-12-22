@@ -437,6 +437,7 @@
       </label>
       <label class="check"><input type="checkbox" id="im-full" /> Seule sur une page entière</label>
       <div class="row tight sheet-actions">
+        <button id="im-delete" class="danger">Supprimer l’image</button>
         <span class="spacer"></span>
         <button id="im-cancel">Annuler</button>
         <button id="im-ok" class="primary">Appliquer</button>
@@ -540,6 +541,13 @@
       </div>
     </dialog>
 
-    <footer class="status"><span id="status">Prêt.</span></footer>
+    <footer class="status">
+      <span id="status">Prêt.</span>
+      <span id="text-zoom" class="zoom" role="group" aria-label="Taille du texte à l’écran" hidden>
+        <button id="zoom-out" class="flat" aria-label="Réduire le texte">−</button>
+        <button id="zoom-reset" class="flat"></button>
+        <button id="zoom-in" class="flat" aria-label="Agrandir le texte">+</button>
+      </span>
+    </footer>
   </body>
 </html>

@@ -20,7 +20,7 @@ import {
   NodeSelection,
   Plugin,
   PluginKey,
-  type Selection,
+  Selection,
   TextSelection,
 } from "prosemirror-state";
 import { StepMap } from "prosemirror-transform";
@@ -464,7 +464,7 @@ class PictureView implements NodeView {
 
   private render() {
     const p = this.node.attrs.picture as Picture;
-    this.dom.title = t("Double-cliquez pour régler l’image");
+    this.dom.title = t("Double-cliquez pour régler ou supprimer l’image");
     this.dom.classList.toggle("full-page", !!p.full_page);
     this.dom.style.setProperty("--w", `${p.full_page ? 100 : (p.width ?? 100)}%`);
     const img = this.dom.querySelector("img") ?? this.dom.appendChild(document.createElement("img"));
@@ -779,6 +779,16 @@ export class ChapterEditor {
     const { state } = this.view;
     const tr = state.tr.setNodeMarkup(state.selection.from, undefined, { picture });
     this.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, state.selection.from)));
+  }
+
+  /** Supprime l'image sélectionnée (une section garde toujours au moins un paragraphe). */
+  removePicture() {
+    if (!this.selectedPicture()) return;
+    const { state } = this.view;
+    const { from, to } = state.selection;
+    const tr = state.doc.childCount === 1 ? state.tr.replaceWith(from, to, N.paragraph.create()) : state.tr.delete(from, to);
+    this.view.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(from))));
+    this.view.focus();
   }
 
   /** Insère une image après le paragraphe du curseur (sans le couper), et la sélectionne. */

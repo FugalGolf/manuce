@@ -505,6 +505,10 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .separator()
         .item(&item("side-panel", tr!("Afficher ou masquer le panneau latéral"), "CmdOrCtrl+Shift+L")?)
         .separator()
+        .item(&item("zoom-in", tr!("Agrandir le texte"), "CmdOrCtrl+=")?)
+        .item(&item("zoom-out", tr!("Réduire le texte"), "CmdOrCtrl+-")?)
+        .item(&item("zoom-reset", tr!("Taille normale du texte"), "CmdOrCtrl+0")?)
+        .separator()
         .item(&languages.build()?)
         .build()?;
 

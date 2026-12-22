@@ -172,7 +172,7 @@ body.dragging #workspace { outline: 3px dashed var(--accent); outline-offset: -1
 }
 .menu button { display: block; width: 100%; text-align: left; }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
-.menu .danger { color: var(--accent); }
+.menu .danger, .sheet .danger { color: var(--accent); }
 
 .panel { background: var(--panel); overflow-y: auto; padding: 12px 18px 18px; }
 #sidebar { flex: 0 0 264px; border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 12px 8px 0; overflow: hidden; }
@@ -202,7 +202,8 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: 9px; }
 /* Éditeur */
 #editor { flex: 1; overflow-y: auto; padding: 24px 24px 40px; min-width: 0; }
 .sheet-page {
-  max-width: 728px;
+  /* Agrandi, le texte garde ses lignes tant que la fenêtre le permet. */
+  max-width: calc(144px + 584px * var(--text-zoom, 1));
   min-height: 100%;
   margin: 0 auto;
   padding: 30px 72px 72px;
@@ -224,8 +225,8 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: 9px; }
   background: none;
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Libertinus Serif", serif;
 }
-#ch-title { margin-top: 4px; font-size: 2.4rem; line-height: 1.2; }
-#ch-subtitle { margin: 4px 0 26px; font-size: 1.15rem; line-height: 1.4; font-style: italic; }
+#ch-title { margin-top: 4px; font-size: calc(2.4rem * var(--text-zoom, 1)); line-height: 1.2; }
+#ch-subtitle { margin: 4px 0 26px; font-size: calc(1.15rem * var(--text-zoom, 1)); line-height: 1.4; font-style: italic; }
 #ch-subtitle:placeholder-shown { font-family: inherit; font-size: 0.93rem; font-style: normal; }
 #ch-title:focus-visible, #ch-subtitle:focus-visible { outline: none; box-shadow: 0 2px 0 var(--accent); }
 #ch-title::placeholder, #ch-subtitle::placeholder { color: var(--muted); opacity: 1; }
@@ -248,7 +249,7 @@ button.icon { padding: 4px 9px; font-size: 1.05rem; line-height: 1; }
 .manuscript h3 + p, .manuscript hr + p, .manuscript blockquote + p { text-indent: 0; }
 .manuscript {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Libertinus Serif", serif;
-  font-size: 1.36rem;
+  font-size: calc(1.36rem * var(--text-zoom, 1));
   line-height: 1.6;
 }
 .manuscript p { margin: 0; text-indent: 1.4em; }
@@ -431,7 +432,13 @@ dialog.sheet.narrow { width: min(460px, 92vw); }
 .sheet-page textarea.find-hit { outline: 2px solid #f2b450; }
 
 /* Barre d'état */
-.status { padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 0.82rem; }
+.status { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 2px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 0.82rem; }
+.status #status { flex: 1; min-width: 0; }
+.zoom { display: flex; align-items: center; white-space: nowrap; }
+.zoom[hidden] { display: none; }
+.zoom button { min-width: 30px; padding: 2px 8px; font-size: 0.93rem; }
+#zoom-out, #zoom-in { font-size: 1.15rem; line-height: 1.2; }
+#zoom-reset { min-width: 58px; }
 
 /* Fenêtre étroite : les boutons du texte passent dans deux menus. */
 @media (max-width: 1240px) {

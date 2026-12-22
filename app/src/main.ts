@@ -370,6 +370,92 @@ function fitTitles() {
   }
 }
 
+// --- Taille du texte à l'écran (« Écrire ») ---------------------------------------------
+//
+// Un confort de lecture : le livre et ses pages ne changent pas.
+
+const ZOOM = { min: 70, max: 200, step: 10, key: "manuce.text-zoom" };
+let textZoom = 100;
+
+function setTextZoom(value: number, save = true) {
+  textZoom = Math.min(ZOOM.max, Math.max(ZOOM.min, Math.round(value)));
+  // La ligne en haut de l'écran y reste.
+  const box = $("editor");
+  const top = box.getBoundingClientRect().top;
+  const anchor =
+    box.scrollTop > 0
+      ? [...document.querySelectorAll<HTMLElement>("#editor-mount .manuscript > *")].find((el) => el.getBoundingClientRect().bottom > top)
+      : undefined;
+  const before = anchor?.getBoundingClientRect();
+  document.documentElement.style.setProperty("--text-zoom", String(textZoom / 100));
+  fitTitles();
+  if (anchor && before) {
+    const after = anchor.getBoundingClientRect();
+    // Même endroit du paragraphe, s'il commence au-dessus de l'écran.
+    const read = Math.max(0, top - before.top) / (before.height || 1);
+    const offset = Math.max(0, before.top - top);
+    box.scrollTop += after.top + read * after.height - top - offset;
+  }
+  $("zoom-reset").textContent = `${textZoom} %`;
+  ($("zoom-out") as HTMLButtonElement).disabled = textZoom <= ZOOM.min;
+  ($("zoom-in") as HTMLButtonElement).disabled = textZoom >= ZOOM.max;
+  if (!save) return;
+  try {
+    localStorage.setItem(ZOOM.key, String(textZoom));
+  } catch {
+    // Sans stockage, la taille vaut pour la séance.
+  }
+}
+
+/** Un cran de plus ou de moins : le texte dans « Écrire », celui de l'appareil dans l'aperçu des écrans. */
+function zoomStep(direction: 1 | -1) {
+  if (!state.book) return;
+  if (state.space === "write") {
+    const { step } = ZOOM;
+    setTextZoom(direction > 0 ? (Math.floor(textZoom / step) + 1) * step : (Math.ceil(textZoom / step) - 1) * step);
+  } else if (state.space === "layout" && state.part === "inside" && state.previewMode === "ebook") {
+    $(direction > 0 ? "pv-bigger" : "pv-smaller").click();
+  }
+}
+
+function wireZoom() {
+  let saved = NaN;
+  try {
+    saved = Number(localStorage.getItem(ZOOM.key) ?? NaN);
+  } catch {
+    // Taille normale.
+  }
+  setTextZoom(saved || 100, false);
+  $("zoom-out").onclick = () => zoomStep(-1);
+  $("zoom-in").onclick = () => zoomStep(1);
+  $("zoom-reset").onclick = () => setTextZoom(100);
+  // Pincement : « gesture » sur macOS, molette avec Ctrl ailleurs.
+  const box = $("editor");
+  let start = 100;
+  box.addEventListener("gesturestart", (e) => {
+    e.preventDefault();
+    start = textZoom;
+  });
+  box.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    setTextZoom(start * (e as Event & { scale: number }).scale);
+  });
+  box.addEventListener("gestureend", (e) => e.preventDefault());
+  let wheel = 0;
+  box.addEventListener(
+    "wheel",
+    (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      wheel += e.deltaY;
+      if (Math.abs(wheel) < 20) return;
+      zoomStep(wheel < 0 ? 1 : -1);
+      wheel = 0;
+    },
+    { passive: false },
+  );
+}
+
 function scheduleListRender() {
   window.clearTimeout(state.listTimer);
   state.listTimer = window.setTimeout(renderList, 300);
@@ -461,6 +547,7 @@ function showSpace(space: Space) {
     else b.removeAttribute("aria-current");
   });
   toggleChapterMenu(false);
+  $("text-zoom").hidden = space !== "write";
   if (space === "write") fitTitles();
   if (space === "layout") showLayout();
   // Le contrôle est à jour dès qu'on ouvre l'écran.
@@ -2480,6 +2567,12 @@ function runAction(id: string) {
     case "side-panel":
       if (state.book && state.space !== "publish") togglePanel(state.space);
       return;
+    case "zoom-in":
+      return zoomStep(1);
+    case "zoom-out":
+      return zoomStep(-1);
+    case "zoom-reset":
+      return state.space === "write" ? setTextZoom(100) : undefined;
     case "export-sample":
       return void openSampleDialog();
     case "save":
@@ -2529,6 +2622,9 @@ function applyDynamicTitles() {
   document.querySelectorAll<HTMLElement>("[data-space]").forEach((b, i) => (b.title = `${MOD}${i + 1}`));
   $("btn-undo").title = t("Annuler ({key})", { key: `${MOD}Z` });
   $("btn-redo").title = t("Rétablir ({key})", { key: isMac ? "⇧⌘Z" : "Ctrl+Y" });
+  $("zoom-in").title = t("Agrandir le texte ({key})", { key: `${MOD}+` });
+  $("zoom-out").title = t("Réduire le texte ({key})", { key: `${MOD}−` });
+  $("zoom-reset").title = t("Taille normale ({key})", { key: `${MOD}0` });
   const tips: Record<string, string> = { italic: `${MOD}I`, bold: `${MOD}B` };
   document.querySelectorAll<HTMLButtonElement>("[data-cmd]").forEach((btn) => {
     const tip = tips[btn.dataset.cmd!];
@@ -2613,6 +2709,7 @@ function wire() {
     };
   });
   restorePanels();
+  wireZoom();
   window.addEventListener("resize", fitTitles);
 
   // Menus « Paragraphe » et « Insérer » de la fenêtre étroite.
@@ -2851,6 +2948,12 @@ function wire() {
   $("btn-image").addEventListener("mousedown", (e) => e.preventDefault());
   $("btn-image").onclick = () => void pictureButton();
   $("im-ok").onclick = applyPictureDialog;
+  $("im-delete").onclick = () => {
+    ($("image-dialog") as HTMLDialogElement).close();
+    history.breakGroup();
+    editor?.removePicture();
+    setStatus(t("Image supprimée. « Annuler » la remet."));
+  };
   $("im-cancel").onclick = () => ($("image-dialog") as HTMLDialogElement).close();
   $("im-close").onclick = () => ($("image-dialog") as HTMLDialogElement).close();
   $("im-width").addEventListener("input", renderPictureDialog);
@@ -3039,7 +3142,17 @@ function wire() {
         : { z: "undo", y: "redo", s: "save", r: "reimport", f: "find", g: "find-next" };
     // Les chiffres selon la touche : sur un clavier français, ils demandent Maj.
     const digit = e.altKey ? "" : (/^Digit([123])$/.exec(e.code)?.[1] ?? "");
-    const action = shortcuts[key] ?? (digit ? `space-${SPACES[Number(digit) - 1]}` : null) ?? (e.altKey && e.code === "KeyF" ? "replace" : null);
+    // « + » demande Maj sur certains claviers, « 0 » sur d'autres.
+    const zoom = e.altKey
+      ? null
+      : key === "+" || key === "="
+        ? "zoom-in"
+        : key === "-"
+          ? "zoom-out"
+          : e.code === "Digit0" || key === "0"
+            ? "zoom-reset"
+            : null;
+    const action = zoom ?? shortcuts[key] ?? (digit ? `space-${SPACES[Number(digit) - 1]}` : null) ?? (e.altKey && e.code === "KeyF" ? "replace" : null);
     if (action) {
       e.preventDefault();
       runAction(action);

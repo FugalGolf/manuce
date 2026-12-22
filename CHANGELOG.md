@@ -9,6 +9,9 @@ All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 - **Pages linked to the text**: *Layout* opens on the page of the paragraph you
   were writing. Click a paragraph on the page to go back to it in the text.
 - The chapter list and the settings can be hidden (⇧⌘L / Ctrl+Shift+L).
+- **Text size in *Write***: − 100 % + at the bottom right, ⌘+ / ⌘− / ⌘0 (Ctrl on
+  Windows and Linux) or a pinch on the trackpad. The book itself does not change.
+- *Delete image* button in the image settings (double-click an image).
 - Arrow keys turn the pages of the previews; on the device previews, the next
   chapter follows the last page.
 
