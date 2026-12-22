@@ -29,10 +29,15 @@ imprimeur : un import propre du manuscrit, une typographie soignée, des
 fichiers acceptés par les boutiques et une couverture papier au bon dos. Vos
 fichiers restent sur votre ordinateur.
 
-> **État : 0.6.** Manuce produit déjà des livres
-> complets, mais il est jeune : [signalez tout ce qui ne va pas](../../issues).
+> Manuce produit déjà des livres complets, mais il est jeune :
+> [signalez tout ce qui ne va pas](../../issues). Les nouveautés de chaque version
+> sont dans le [journal des versions](CHANGELOG.md) (en anglais).
 
 ## Ce que fait Manuce
+
+Trois espaces, un par moment du travail : **Écrire** (les chapitres et le texte),
+**Mettre en page** (les pages, les écrans et la couverture, avec leurs réglages)
+et **Publier** (la fiche du livre, le contrôle et tous les exports).
 
 **Importer et corriger**
 - Importe un `.docx` ou un `.md` et devine la structure : parties, chapitres (styles de
@@ -56,11 +61,15 @@ fichiers restent sur votre ordinateur.
   (règles KDP).
 - Lettrines sur 2 ou 3 lignes et ornement de changement de scène au choix
   (* * *, ⁂, ❧, • • •, ◆, filet ou ligne blanche).
-- Six formats (5 × 8, 5,25 × 8, 5,5 × 8,5, 6 × 9 po, 13 × 20 cm, A5) et cinq
-  thèmes, avec quatre polices de texte (Libertinus, EB Garamond, Alegreya,
+- Dix formats (5 × 8, 5,25 × 8, 5,5 × 8,5, 6 × 9 et 7 × 10 po ; 11 × 18,
+  12 × 19, 13 × 20 et 16 × 24 cm ; A5) et cinq thèmes, avec quatre polices de texte (Libertinus, EB Garamond, Alegreya,
   Spectral).
 - **Parties** (« Première partie ») avec leur propre page, et leurs chapitres
   placés sous elles dans la table des matières.
+- **Pages reliées au texte** : la mise en page s'ouvre là où vous écriviez, et un
+  clic sur un paragraphe imprimé vous y ramène.
+- **Aperçu par appareil** : chaque section comme sur un Kindle, un Kobo, un
+  téléphone ou une tablette.
 
 **Publier**
 - EPUB 3 validé par EPUBCheck, avec table des matières, métadonnées
@@ -73,10 +82,6 @@ fichiers restent sur votre ordinateur.
 - **Édition en gros caractères** : le même texte en 16 points ou plus, avec son
   format, son ISBN et sa couverture, à publier comme un livre à part.
 - **Coffrets** : plusieurs tomes d'une série dans un seul ebook.
-- **Pages reliées au texte** : la mise en page s'ouvre là où vous écriviez, et un
-  clic sur un paragraphe imprimé vous y ramène.
-- **Aperçu par appareil** : chaque section comme sur un Kindle, un Kobo, un
-  téléphone ou une tablette.
 - **Extrait gratuit** : les premiers chapitres en EPUB ou en PDF, avec un lien
   vers le livre complet, pour votre site ou votre lettre d'information.
 - **Couverture papier** : dos calculé selon le nombre de pages et le papier,
@@ -156,7 +161,8 @@ npm run tauri build            # produit l'installateur de votre système
 
 La première compilation prend plusieurs minutes (Typst est un gros moteur).
 
-Raccourcis : ⌘O ouvrir, ⌘S enregistrer, ⇧⌘S enregistrer sous, ⌘Z / ⇧⌘Z annuler
+Raccourcis : ⌘1 / ⌘2 / ⌘3 écrire, mettre en page, publier, ⌘+ / ⌘− taille du
+texte, ⇧⌘L panneau latéral, ⌘O ouvrir, ⌘S enregistrer, ⇧⌘S enregistrer sous, ⌘Z / ⇧⌘Z annuler
 et rétablir, ⌘I italique, ⌘B gras, ⌘K lien, Maj+Entrée retour à la ligne, ⌘R
 réimporter le manuscrit, ⌥⌘R réimporter depuis un autre fichier, ⌘E exporter
 l'EPUB, ⇧⌘E exporter le PDF, ⌘F rechercher, ⌥⌘F remplacer, ⌘G / ⇧⌘G occurrence

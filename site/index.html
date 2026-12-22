@@ -77,6 +77,8 @@
     figure.themes { margin: 34px 0 0; }
     /* Les images de ce bloc ont déjà leur fond et leur ombre. */
     .pair .shot, .themes .shot { margin: 0; box-shadow: none; background: transparent; border-radius: 0; }
+    /* Celles-ci sont des fenêtres de l'application. */
+    .screens .shot { border-radius: 10px; box-shadow: 0 0 0 1px rgba(60, 30, 20, 0.16), 0 14px 30px -14px rgba(60, 30, 20, 0.3); background: #fff; }
     .table-scroll { overflow-x: auto; border-radius: 12px; }
     .pair figcaption, .themes figcaption { text-align: center; color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
 
@@ -142,8 +144,8 @@
         </a>
       </div>
       <p class="note">
-        <span lang="en">Version <span class="version">0.6</span> · GPL-3.0 · An alternative to Vellum and Atticus</span>
-        <span lang="fr">Version <span class="version">0.6</span> · GPL-3.0 · Une alternative à Vellum et Atticus</span>
+        <span lang="en"><span class="version" hidden></span>GPL-3.0 · An alternative to Vellum and Atticus</span>
+        <span lang="fr"><span class="version" hidden></span>GPL-3.0 · Une alternative à Vellum et Atticus</span>
       </p>
       <div class="shot">
         <img lang="en" src="img/editor-en.png" alt="Manuce, Write: the chapters on the left, the text in the middle" width="1320" height="860">
@@ -170,8 +172,23 @@
         </div>
         <div class="card">
           <h3><span lang="en">Print-ready PDF</span><span lang="fr">PDF prêt à imprimer</span></h3>
-          <p lang="en">Six trim sizes and an inside margin adjusted to the page count, following Amazon KDP's rules, typeset by the Typst engine.</p>
-          <p lang="fr">Six formats et une marge intérieure ajustée au nombre de pages selon les règles d'Amazon KDP, composés par le moteur Typst.</p>
+          <p lang="en">Ten trim sizes, five themes and an inside margin adjusted to the page count, following Amazon KDP's rules, typeset by the Typst engine.</p>
+          <p lang="fr">Dix formats, cinq thèmes et une marge intérieure ajustée au nombre de pages selon les règles d'Amazon KDP, composés par le moteur Typst.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Click the page, fix the text</span><span lang="fr">Un clic sur la page, et on corrige</span></h3>
+          <p lang="en">The layout opens on the paragraph you were writing. Spot a mistake on the printed page? Click it and you are back in the text, at the right place.</p>
+          <p lang="fr">La mise en page s'ouvre au paragraphe que vous écriviez. Une faute sur la page imprimée ? Cliquez dessus : vous voilà dans le texte, au bon endroit.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">As on a Kindle or a phone</span><span lang="fr">Comme sur un Kindle ou un téléphone</span></h3>
+          <p lang="en">See each chapter as on a Kindle, a Kobo, a phone or a tablet, and change the text size as your readers will.</p>
+          <p lang="fr">Voyez chaque chapitre comme sur un Kindle, un Kobo, un téléphone ou une tablette, et changez la taille du texte comme le feront vos lecteurs.</p>
+        </div>
+        <div class="card">
+          <h3><span lang="en">Large print and box sets</span><span lang="fr">Gros caractères et coffrets</span></h3>
+          <p lang="en">From the same project, a large print edition with its own trim size, ISBN and cover. And several volumes of a series in a single ebook.</p>
+          <p lang="fr">À partir du même projet, une édition en gros caractères avec son format, son ISBN et sa couverture. Et plusieurs tomes d'une série dans un seul ebook.</p>
         </div>
         <div class="card">
           <h3><span lang="en">One EPUB per store</span><span lang="fr">Un EPUB par boutique</span></h3>
@@ -180,13 +197,13 @@
         </div>
         <div class="card">
           <h3><span lang="en">The print cover</span><span lang="fr">La couverture papier</span></h3>
-          <p lang="en">Spine width from the page count and paper, bleed, a free barcode area: a full cover PDF ready to upload, or a template for your designer.</p>
-          <p lang="fr">Dos calculé selon le nombre de pages et le papier, fond perdu, zone du code-barres : une couverture complète prête à téléverser, ou un gabarit pour votre graphiste.</p>
+          <p lang="en">Spine width from the page count and paper, bleed, a free barcode area: a full cover PDF for Amazon KDP, IngramSpark or another printer, or a template for your designer.</p>
+          <p lang="fr">Dos calculé selon le nombre de pages et le papier, fond perdu, zone du code-barres : une couverture complète pour Amazon KDP, IngramSpark ou un autre imprimeur, ou un gabarit pour votre graphiste.</p>
         </div>
         <div class="card">
           <h3><span lang="en">Check before you publish</span><span lang="fr">Vérifier avant de publier</span></h3>
-          <p lang="en">Wrong ISBN, missing metadata, forgotten TODOs, repeated words, unclosed quotes, cover resolution, page count. One click takes you to the passage.</p>
-          <p lang="fr">ISBN faux, métadonnées manquantes, TODO oubliés, mots répétés, guillemets non refermés, définition de la couverture, nombre de pages. Un clic mène au passage.</p>
+          <p lang="en">Wrong ISBN, missing metadata, forgotten TODOs, repeated words, unclosed quotes, cover resolution, page count. One click takes you to the passage, and some mistakes are fixed in one click.</p>
+          <p lang="fr">ISBN faux, métadonnées manquantes, TODO oubliés, mots répétés, guillemets non refermés, définition de la couverture, nombre de pages. Un clic mène au passage, et certaines erreurs se corrigent en un clic.</p>
         </div>
         <div class="card">
           <h3><span lang="en">Your proofreader uses Word</span><span lang="fr">Votre correcteur travaille sous Word</span></h3>
@@ -205,13 +222,30 @@
         </div>
       </div>
 
-      <figure class="themes">
+      <figure class="themes screens">
         <div class="shot">
           <img lang="en" src="img/layout-en.png" alt="Manuce, Layout: two facing pages of the print book, with the settings on the right" width="1320" height="860" loading="lazy">
           <img lang="fr" src="img/layout-fr.png" alt="Manuce, Mettre en page : une double page du livre imprimé, avec les réglages à droite" width="1320" height="860" loading="lazy">
         </div>
         <figcaption><span lang="en">Click a paragraph on the page to edit it in the text</span><span lang="fr">Un clic sur un paragraphe de la page ramène au texte</span></figcaption>
       </figure>
+
+      <div class="pair screens" style="margin-top: 34px">
+        <figure>
+          <div class="shot">
+            <img lang="en" src="img/kindle-en.png" alt="Manuce, Layout: a chapter shown as on a Kindle" width="1320" height="860" loading="lazy">
+            <img lang="fr" src="img/kindle-fr.png" alt="Manuce, Mettre en page : un chapitre montré comme sur un Kindle" width="1320" height="860" loading="lazy">
+          </div>
+          <figcaption><span lang="en">A chapter as on a Kindle</span><span lang="fr">Un chapitre comme sur un Kindle</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot">
+            <img lang="en" src="img/publish-en.png" alt="Manuce, Publish: the book details, the check and every export" width="1320" height="860" loading="lazy">
+            <img lang="fr" src="img/publish-fr.png" alt="Manuce, Publier : la fiche du livre, le contrôle et tous les exports" width="1320" height="860" loading="lazy">
+          </div>
+          <figcaption><span lang="en">The check and every export in one place</span><span lang="fr">Le contrôle et tous les exports au même endroit</span></figcaption>
+        </figure>
+      </div>
 
       <figure class="themes">
         <div class="shot">
@@ -389,7 +423,10 @@
       fetch(`https://api.github.com/repos/${repo}/releases/latest`)
         .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
         .then((release) => {
-          document.querySelectorAll(".version").forEach((v) => (v.textContent = release.tag_name.replace(/^v/, "")));
+          document.querySelectorAll(".version").forEach((v) => {
+            v.textContent = `Version ${release.tag_name.replace(/^v/, "")} · `;
+            v.hidden = false;
+          });
           const assets = release.assets || [];
           const pick = (re) => assets.find((a) => re.test(a.name));
           let asset = null;

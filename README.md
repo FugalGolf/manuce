@@ -28,10 +28,15 @@ to publish on Amazon KDP, Apple Books, Kobo and with printers: a clean import of
 the manuscript, careful typography, files that pass the stores' checks, and a
 print cover with the right spine width. Your files stay on your computer.
 
-> **Status: 0.6.** Manuce already produces complete
-> books, but it is young: please [report anything that goes wrong](../../issues).
+> Manuce already produces complete books, but it is young: please
+> [report anything that goes wrong](../../issues). What is new in each version is
+> in the [changelog](CHANGELOG.md).
 
 ## What it does
+
+Three workspaces, one for each stage of the work: **Write** (the chapters and
+the text), **Layout** (the pages, the screens and the cover, with their settings)
+and **Publish** (the book details, the check and every export).
 
 **Import and edit**
 - Imports `.docx` and `.md` and guesses the structure: parts, chapters (Word heading
@@ -52,10 +57,14 @@ print cover with the right spine width. Your files stay on your computer.
   heads, inside margin adjusted to the page count (KDP rules).
 - Drop caps over 2 or 3 lines and a choice of scene-break ornaments
   (* * *, ⁂, ❧, • • •, ◆, rule or blank line).
-- Six trim sizes (5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 in, 13 × 20 cm, A5) and five
-  themes, with four book fonts (Libertinus, EB Garamond, Alegreya, Spectral).
+- Ten trim sizes (5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 and 7 × 10 in; 11 × 18,
+  12 × 19, 13 × 20 and 16 × 24 cm; A5) and five themes, with four book fonts (Libertinus, EB Garamond, Alegreya, Spectral).
 - **Parts** (“Part One”) with their own page, and chapters nested under them in
   the table of contents.
+- **Pages linked to the text**: the layout opens where you were writing, and a
+  click on a printed paragraph takes you back to it.
+- **Preview by device**: see each section as on a Kindle, a Kobo, a phone or a
+  tablet.
 
 **Publish**
 - EPUB 3 that passes EPUBCheck, with table of contents, accessibility metadata
@@ -69,10 +78,6 @@ print cover with the right spine width. Your files stay on your computer.
 - **Large print edition**: the same text in 16 points or more, with its own trim
   size, ISBN and cover, to publish as a separate book.
 - **Box sets**: several volumes of a series in a single ebook.
-- **Pages linked to the text**: the layout opens where you were writing, and a
-  click on a printed paragraph takes you back to it.
-- **Preview by device**: see each section as on a Kindle, a Kobo, a phone or a
-  tablet.
 - **Print cover**: spine width from page count and paper, bleed, free barcode
   area; full cover PDF ready for KDP, IngramSpark or another printer, or a template for your designer.
 - **Pre-publication check**: wrong ISBN, missing metadata, placeholder text
