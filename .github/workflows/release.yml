@@ -10,6 +10,12 @@
 # Pour reconstruire une version déjà taguée (après une correction de ce
 # fichier) : Actions › Release › Run workflow, en indiquant le tag. Le
 # brouillon existant est réutilisé et ses fichiers sont remplacés.
+#
+# Mac : les machines Apple Silicon de GitHub (macos-latest) sont souvent
+# saturées, et leurs tâches annulées au bout d'un quart d'heure (« not acquired »).
+# On utilise donc une machine Intel, qui compile aussi pour Apple Silicon, et une
+# seule pour les deux .dmg. Si ce sont les Intel qui manquent, « Run workflow »
+# permet de choisir l'autre groupe.
 name: Release
 
 on:
@@ -20,6 +26,11 @@ on:
       tag:
         description: "Version à (re)construire, par exemple v0.5.0"
         required: true
+      mac:
+        description: "Machine Mac (changer si elle est saturée)"
+        type: choice
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 
 permissions:
   contents: write
@@ -59,18 +70,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS Apple Silicon
-            platform: macos-latest
-            args: --target aarch64-apple-darwin
-          - name: macOS Intel
-            platform: macos-latest
-            args: --target x86_64-apple-darwin
+          - name: macOS
+            platform: ${{ inputs.mac || 'macos-15-intel' }}
           - name: Linux
             platform: ubuntu-22.04
-            args: ""
           - name: Windows
             platform: windows-latest
-            args: ""
     runs-on: ${{ matrix.platform }}
     defaults:
       run:
@@ -94,10 +99,16 @@ jobs:
           targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.args }}
+          key: app
       - run: npm ci --prefix app
       - name: Construire l'application
-        run: npm --prefix app run tauri -- build ${{ matrix.args }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            npm --prefix app run tauri -- build --target aarch64-apple-darwin
+            npm --prefix app run tauri -- build --target x86_64-apple-darwin
+          else
+            npm --prefix app run tauri -- build
+          fi
       # Les installateurs sont dans target/ à la racine (espace de travail Cargo),
       # sous target/<cible>/ quand une cible est précisée (macOS).
       - name: Joindre les installateurs à la version
@@ -125,7 +136,7 @@ jobs:
       matrix:
         include:
           - name: macOS
-            platform: macos-latest
+            platform: ${{ inputs.mac || 'macos-15-intel' }}
             archive: manuce-cli-macos-universal.tar.gz
           - name: Linux
             platform: ubuntu-22.04

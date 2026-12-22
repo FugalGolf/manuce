@@ -61,7 +61,7 @@ scripts/check-epubs.sh      # EPUB d'exemple passés à EPUBCheck (pip install e
 ```
 
 L'intégration continue (`.github/workflows/ci.yml`) refait tout cela à chaque
-modification, sur macOS, Windows et Linux.
+modification, sur Windows et Linux (et chaque semaine sur macOS).
 
 ## Publier une version
 

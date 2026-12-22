@@ -1,5 +1,5 @@
 # Vérifications à chaque modification : le moteur (tests, format, clippy) sur
-# les trois systèmes, la validité des EPUB produits (EPUBCheck), puis
+# Linux et Windows (le Mac a son propre fichier, mac.yml), la validité des EPUB produits (EPUBCheck), puis
 # l'application (TypeScript, traductions, clippy).
 name: CI
 
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

@@ -1,0 +1,34 @@
+# Tests du moteur sur Mac, chaque semaine et à la demande (Actions › Mac › Run
+# workflow), par exemple avant une version.
+#
+# Ils sont à part de la CI : les Mac de GitHub sont souvent saturés, et une tâche
+# annulée faute de machine mettait une croix rouge sur du code correct.
+name: Mac
+
+on:
+  schedule:
+    - cron: "23 3 * * 0" # dimanche matin, aux heures creuses
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: "Machine Mac (changer si elle est saturée)"
+        type: choice
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine:
+    name: Moteur
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test -p manuce-core -p manuce-cli
