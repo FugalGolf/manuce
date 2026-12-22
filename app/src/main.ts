@@ -31,6 +31,11 @@ import {
   type Cover,
   type Issue,
   type Paper,
+  type Stock,
+  type Printer,
+  type PrinterSpine,
+  type BoxSet,
+  PRINTER_LABELS,
   type LargePrint,
   type Picture,
   type ReimportReport,
@@ -60,6 +65,9 @@ const state = {
   listTimer: 0,
   coverTemplate: false,
   coverSeq: 0,
+  /** Pages du dernier aperçu de la couverture, puis de la dernière édition en gros caractères. */
+  coverPages: undefined as number | undefined,
+  largePages: undefined as number | undefined,
   /** Résultat du dernier contrôle avant publication. */
   issues: null as Issue[] | null,
   /** Identifiant de la section de chaque problème (les indices changent si on réorganise). */
@@ -248,6 +256,7 @@ function loadBook(book: Book, projectPath: string | null) {
   state.selected = 0;
   state.dirty = projectPath === null;
   state.previewFirst = 0;
+  state.coverPages = state.largePages = undefined;
   state.previewChapter = "";
   history.clear();
   for (const id of ["sidebar", "editor", "inspector"]) $(id).hidden = false;
@@ -429,6 +438,7 @@ async function refreshPreview(): Promise<void> {
     const mode = state.previewMode;
     const { pages, report } = await api.previewPrint(book, state.previewFirst, PREVIEW_PAGES, mode === "large");
     if (state.previewMode !== mode) return; // l'autre aperçu a été demandé entre-temps
+    if (mode === "large") state.largePages = report.pages;
     if (pages.length === 0 && state.previewFirst > 0) {
       state.previewFirst = Math.max(0, Math.floor((report.pages - 1) / PREVIEW_PAGES) * PREVIEW_PAGES);
       return refreshPreview();
@@ -461,13 +471,37 @@ function renderCover() {
   $("cv-image").textContent = c.front_image ? baseName(c.front_image) : t("Aucune image");
   $("cv-image").title = c.front_image ?? "";
   ($("cv-remove") as HTMLButtonElement).disabled = !c.front_image;
+  const printer = c.printer ?? "kdp";
+  const stock = c.stock ?? DEFAULT_STOCK;
+  ($("cv-printer") as HTMLSelectElement).value = printer;
+  $("cv-paper-row").hidden = printer === "other";
+  $("cv-stock").hidden = printer !== "other";
+  $("cv-spine-row").hidden = printer === "kdp";
   ($("cv-paper") as HTMLSelectElement).value = c.paper;
+  for (const [id, value] of [
+    ["cv-gsm", stock.gsm],
+    ["cv-bulk", stock.bulk],
+    ["cv-bleed", stock.bleed_mm],
+    ["cv-spine-mm", c.spine?.mm],
+  ] as const) {
+    const input = $(id) as HTMLInputElement;
+    if (document.activeElement !== input) input.value = value === undefined ? "" : String(value);
+  }
   ($("cv-color") as HTMLInputElement).value = /^#[0-9a-f]{6}$/i.test(c.back_color) ? c.back_color : "#1f2a3a";
   ($("cv-spine") as HTMLInputElement).checked = c.spine_text;
   const back = $("cv-back") as HTMLTextAreaElement;
   if (document.activeElement !== back) back.value = c.back_text ?? "";
   $("cv-mode-cover").classList.toggle("active", !state.coverTemplate);
   $("cv-mode-template").classList.toggle("active", state.coverTemplate);
+}
+
+const DEFAULT_STOCK: Stock = { gsm: 80, bulk: 1.3, bleed_mm: 5 };
+
+/** Le dos saisi (`undefined` : aucun), avec le nombre de pages connu au moment de la saisie. */
+function readSpine(id: string, pages: number | undefined): PrinterSpine | undefined {
+  const input = $(id) as HTMLInputElement;
+  const value = input.valueAsNumber;
+  return input.validity.valid && value > 0 ? { mm: value, ...(pages ? { pages } : {}) } : undefined;
 }
 
 const mm = (x: number) => (getLang() === "fr" ? x.toFixed(1).replace(".", ",") : x.toFixed(1));
@@ -486,6 +520,7 @@ async function refreshCover(): Promise<void> {
     img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     img.alt = state.coverTemplate ? t("Gabarit de couverture") : t("Aperçu de la couverture");
     box.replaceChildren(img);
+    state.coverPages = report.layout.pages;
     $("cv-summary").textContent = report.summary;
     $("cv-report").innerHTML = report.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
     const dpi = report.front_dpi === null ? "" : t(" · image à {dpi} ppp", { dpi: Math.round(report.front_dpi) });
@@ -1578,6 +1613,8 @@ function openLargeDialog() {
   ($("lp-trim") as HTMLSelectElement).value = large.trim;
   ($("lp-isbn") as HTMLInputElement).value = large.isbn ?? "";
   ($("lp-mention") as HTMLInputElement).checked = large.cover_mention;
+  $("lp-spine-row").hidden = (state.book.cover?.printer ?? "kdp") === "kdp";
+  ($("lp-spine-mm") as HTMLInputElement).value = large.spine ? String(large.spine.mm) : "";
   ($("large-dialog") as HTMLDialogElement).showModal();
 }
 
@@ -1593,6 +1630,9 @@ function applyLargeDialog() {
   };
   const isbn = ($("lp-isbn") as HTMLInputElement).value.trim();
   if (isbn) next.isbn = isbn;
+  // Même épaisseur : on garde le nombre de pages pour lequel elle a été donnée.
+  const spine = readSpine("lp-spine-mm", state.largePages);
+  if (spine) next.spine = spine.mm === old.spine?.mm ? old.spine : spine;
   const same = (Object.keys({ ...old, ...next }) as (keyof LargePrint)[]).every((k) => old[k] === next[k]);
   if (!same) change(null, () => (book.large_print = next));
 }
@@ -1611,8 +1651,126 @@ async function exportLarge(kind: "pdf" | "cover") {
     const report =
       kind === "pdf" ? await api.exportPdf(path, book, true) : await api.exportCover(path, book, false, true);
     const pages = "layout" in report ? report.layout.pages : report.pages;
+    state.largePages = pages;
     setStatus(t("PDF créé : {name} ({pages} pages)", { name: baseName(path), pages }));
     if (report.warnings.length) await message(report.warnings.join("\n\n"), { title: t("Points à vérifier") });
+  } catch (e) {
+    await showError(e);
+  }
+}
+
+// --- Coffret -------------------------------------------------------------------------
+
+/** Titre et auteur des tomes déjà lus (`null` : projet illisible). */
+const volumeInfo = new Map<string, [string, string] | null>();
+
+function boxSet(): BoxSet {
+  return state.book?.box_set ?? { title: "", volumes: [""], show_covers: true };
+}
+
+function changeBoxSet(patch: Partial<BoxSet>, key: string | null = null) {
+  const next = { ...boxSet(), ...patch };
+  change(key, () => (state.book!.box_set = next));
+  renderBoxDialog();
+}
+
+function renderBoxDialog() {
+  const set = boxSet();
+  const title = $("bx-title") as HTMLInputElement;
+  if (document.activeElement !== title) title.value = set.title;
+  const isbn = $("bx-isbn") as HTMLInputElement;
+  if (document.activeElement !== isbn) isbn.value = set.isbn ?? "";
+  ($("bx-covers") as HTMLInputElement).checked = set.show_covers;
+  $("bx-cover-name").textContent = set.cover_image ? baseName(set.cover_image) : t("Aucune image");
+  ($("bx-cover-remove") as HTMLButtonElement).disabled = !set.cover_image;
+  ($("bx-export") as HTMLButtonElement).disabled = set.volumes.length < 2 || !set.title.trim();
+
+  const move = (from: number, to: number) => {
+    const volumes = [...set.volumes];
+    volumes.splice(to, 0, ...volumes.splice(from, 1));
+    changeBoxSet({ volumes });
+  };
+  const items = set.volumes.map((path, i) => {
+    const li = document.createElement("li");
+    const text = document.createElement("div");
+    const name = document.createElement("span");
+    const detail = document.createElement("span");
+    detail.className = "muted small";
+    const info = path === "" ? undefined : volumeInfo.get(path);
+    name.textContent = path === "" ? state.book!.metadata.title || t("(sans titre)") : info?.[0] || baseName(path);
+    detail.textContent = path === "" ? t("Ce livre") : info === null ? t("Fichier introuvable ou illisible") : baseName(path);
+    detail.classList.toggle("warn", info === null);
+    text.append(name, detail);
+    text.title = path;
+    const button = (label: string, title: string, disabled: boolean, action: () => void) => {
+      const b = document.createElement("button");
+      b.className = "icon";
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      b.disabled = disabled;
+      b.onclick = action;
+      return b;
+    };
+    li.append(
+      text,
+      button("↑", t("Monter"), i === 0, () => move(i, i - 1)),
+      button("↓", t("Descendre"), i === set.volumes.length - 1, () => move(i, i + 1)),
+      button("✕", t("Retirer du coffret"), false, () =>
+        changeBoxSet({ volumes: set.volumes.filter((_, j) => j !== i) }),
+      ),
+    );
+    return li;
+  });
+  $("bx-volumes").replaceChildren(...items);
+}
+
+async function readVolumes(paths: string[]) {
+  await Promise.all(
+    paths
+      .filter((p) => p !== "")
+      .map(async (p) => volumeInfo.set(p, await api.volumeInfo(p).catch(() => null))),
+  );
+  if (($("box-dialog") as HTMLDialogElement).open) renderBoxDialog();
+}
+
+function openBoxDialog() {
+  if (!state.book) return;
+  renderBoxDialog();
+  ($("box-dialog") as HTMLDialogElement).showModal();
+  void readVolumes(boxSet().volumes);
+}
+
+async function addVolumes() {
+  const chosen = await open({
+    multiple: true,
+    defaultPath: dirOf(state.projectPath) || undefined,
+    filters: [{ name: t("Projet Manuce"), extensions: ["manuce", "recto"] }],
+  });
+  if (!chosen) return;
+  const known = boxSet().volumes;
+  const added = (Array.isArray(chosen) ? chosen : [chosen])
+    .map((p) => (p === state.projectPath ? "" : p))
+    .filter((p) => !known.includes(p));
+  if (added.length === 0) return;
+  changeBoxSet({ volumes: [...known, ...added] });
+  await readVolumes(added);
+}
+
+async function exportBoxSet() {
+  const book = state.book;
+  if (!book) return;
+  const store = (($("bx-store") as HTMLSelectElement).value || null) as StoreId | null;
+  const path = await save({
+    defaultPath: `${dirOf(state.projectPath)}${withExtension(null, boxSet().title, "epub")}`,
+    filters: [{ name: "EPUB", extensions: ["epub"] }],
+  });
+  if (!path) return;
+  try {
+    setStatus(t("Création du coffret…"));
+    const warnings = await api.exportBoxSet(path, book, store);
+    setStatus(t("Coffret créé : {name}", { name: baseName(path) }));
+    if (warnings.length) await message(warnings.join("\n\n"), { title: t("Points à vérifier") });
   } catch (e) {
     await showError(e);
   }
@@ -1980,6 +2138,8 @@ function runAction(id: string) {
     case "export-docx":
       if (!state.book) return;
       return void ($("word-dialog") as HTMLDialogElement).showModal();
+    case "box-set":
+      return openBoxDialog();
     case "large-print":
       return openLargeDialog();
     case "export-sample":
@@ -2047,11 +2207,13 @@ function fillSelects() {
   fill("pv-device", DEVICES.map((d) => [d.id, t(d.label)]));
   fill("lp-size", [16, 18, 20, 22, 24].map((n) => [String(n), `${n} points`]));
   fill("cv-paper", Object.entries(PAPER_LABELS).map(([k, v]) => [k, t(v)]));
+  fill("cv-printer", Object.entries(PRINTER_LABELS).map(([k, v]) => [k, t(v)]));
   if (state.catalog) {
     fill("set-theme", state.catalog.themes.map((th) => [th.id, th.name]));
     fill("set-font", [["", t("Celle du thème")], ...state.catalog.fonts.map((f): [string, string] => [f.id, f.name])]);
     fill("set-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
     fill("lp-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
+    fill("bx-store", [["", t("Toutes (EPUB générique)")], ...state.catalog.stores.map((st): [string, string] => [st.id, st.name])]);
   }
 }
 
@@ -2209,6 +2371,30 @@ function wire() {
     change(null, () => (cover().front_image = null));
     renderCover();
   };
+  $("cv-printer").addEventListener("change", (e) => {
+    const printer = (e.target as HTMLSelectElement).value as Printer;
+    change(null, () => {
+      cover().printer = printer;
+      // L'épaisseur donnée par un imprimeur ne vaut pas chez un autre.
+      delete cover().spine;
+    });
+    renderCover();
+  });
+  for (const [id, key] of [["cv-gsm", "gsm"], ["cv-bulk", "bulk"], ["cv-bleed", "bleed_mm"]] as const) {
+    $(id).addEventListener("change", (e) => {
+      const input = e.target as HTMLInputElement;
+      if (!input.value || !input.reportValidity()) return;
+      change(null, () => (cover().stock = { ...DEFAULT_STOCK, ...cover().stock, [key]: input.valueAsNumber }));
+    });
+  }
+  $("cv-spine-mm").addEventListener("change", (e) => {
+    if (!(e.target as HTMLInputElement).reportValidity()) return;
+    const spine = readSpine("cv-spine-mm", state.coverPages);
+    change(null, () => {
+      if (spine) cover().spine = spine;
+      else delete cover().spine;
+    });
+  });
   $("cv-paper").addEventListener("change", (e) => {
     change(null, () => (cover().paper = (e.target as HTMLSelectElement).value as Paper));
   });
@@ -2389,7 +2575,7 @@ function wire() {
   // Édition en gros caractères.
   $("btn-large").onclick = openLargeDialog;
   $("lp-close").onclick = () => ($("large-dialog") as HTMLDialogElement).close();
-  for (const id of ["lp-size", "lp-trim", "lp-isbn", "lp-mention"]) $(id).addEventListener("change", applyLargeDialog);
+  for (const id of ["lp-size", "lp-trim", "lp-isbn", "lp-mention", "lp-spine-mm"]) $(id).addEventListener("change", applyLargeDialog);
   $("lp-preview").onclick = () => {
     applyLargeDialog();
     ($("large-dialog") as HTMLDialogElement).close();
@@ -2398,6 +2584,22 @@ function wire() {
   };
   $("lp-pdf").onclick = () => void exportLarge("pdf");
   $("lp-cover").onclick = () => void exportLarge("cover");
+
+  // Coffret.
+  $("btn-box").onclick = openBoxDialog;
+  $("bx-close").onclick = () => ($("box-dialog") as HTMLDialogElement).close();
+  $("bx-title").addEventListener("input", (e) => changeBoxSet({ title: (e.target as HTMLInputElement).value }, "box:title"));
+  $("bx-isbn").addEventListener("input", (e) =>
+    changeBoxSet({ isbn: (e.target as HTMLInputElement).value.trim() || undefined }, "box:isbn"),
+  );
+  $("bx-covers").addEventListener("change", (e) => changeBoxSet({ show_covers: (e.target as HTMLInputElement).checked }));
+  $("bx-add").onclick = () => void addVolumes();
+  $("bx-cover").onclick = async () => {
+    const path = await open({ filters: [{ name: t("Image (JPEG ou PNG)"), extensions: ["jpg", "jpeg", "png"] }] });
+    if (typeof path === "string") changeBoxSet({ cover_image: path });
+  };
+  $("bx-cover-remove").onclick = () => changeBoxSet({ cover_image: undefined });
+  $("bx-export").onclick = () => void exportBoxSet();
   $("pv-refresh").onclick = () => schedulePreview(0);
   $("pv-prev").onclick = () => {
     state.previewFirst = Math.max(0, state.previewFirst - PREVIEW_PAGES);

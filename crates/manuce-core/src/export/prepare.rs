@@ -143,8 +143,9 @@ pub struct RenderChapter {
     pub toc: bool,
     /// Premier chapitre du corps du livre (la numérotation des pages repart à 1).
     pub first_body: bool,
-    /// Appartient à une partie (placé sous elle dans la table des matières).
-    pub in_part: bool,
+    /// Niveau dans la table des matières : 1 sous une partie ou un tome, 2 sous
+    /// une partie d'un tome, 0 sinon.
+    pub depth: u8,
     /// Le premier paragraphe commence par une lettrine (son premier fragment,
     /// marqué `lead`, commence par une lettre).
     pub drop_cap: bool,
@@ -158,10 +159,11 @@ impl RenderChapter {
     }
 
     /// Titre dans la table des matières de l'ebook. Une partie y garde son
-    /// numéro (« Première partie : L'été »), qui la distingue d'un chapitre.
+    /// numéro (« Première partie : L'été »), qui la distingue d'un chapitre ; un
+    /// tome aussi.
     pub fn nav_title(&self, lang: &str) -> Option<String> {
         match (self.kind, &self.label, &self.title) {
-            (ChapterKind::Part, Some(label), Some(title)) => {
+            (ChapterKind::Part | ChapterKind::Volume, Some(label), Some(title)) => {
                 let sep = if lang == "fr" { "\u{A0}: " } else { ": " };
                 Some(format!("{label}{sep}{title}"))
             }
@@ -272,7 +274,23 @@ fn illustrated_accessibility(lang: &str, described: bool) -> &'static str {
 
 /// Le libellé d'une section numérotée : « Chapitre 3 », « Première partie ».
 pub fn section_label(kind: ChapterKind, number: u32, lang: &str) -> String {
-    if kind == ChapterKind::Part { part_label(number, lang) } else { format!("{} {number}", labels_for(lang).chapter) }
+    match kind {
+        ChapterKind::Part => part_label(number, lang),
+        ChapterKind::Volume => volume_label(number, lang),
+        _ => format!("{} {number}", labels_for(lang).chapter),
+    }
+}
+
+/// Le libellé d'un tome dans un coffret : « Tome 2 ».
+pub fn volume_label(number: u32, lang: &str) -> String {
+    let word = match primary_language(lang).as_str() {
+        "en" => "Book",
+        "de" => "Band",
+        "es" => "Libro",
+        "it" => "Volume",
+        _ => "Tome",
+    };
+    format!("{word} {number}")
 }
 
 /// Le libellé d'une partie, en toutes lettres jusqu'à douze (« Première
@@ -515,11 +533,17 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
     let mut missing_images = Vec::new();
     let mut images_described = true;
 
-    let mut in_part = false;
+    let last_volume = book.chapters.iter().rposition(|c| c.kind == ChapterKind::Volume);
+    let (mut in_volume, mut in_part) = (false, false);
     let mut rendered: Vec<RenderChapter> = Vec::with_capacity(book.chapters.len());
-    for (ch, num) in book.chapters.iter().zip(section_numbers(&book.chapters)) {
-        if ch.kind == ChapterKind::Part || ch.kind.closes_part() {
+    for (i, (ch, num)) in book.chapters.iter().zip(section_numbers(&book.chapters)).enumerate() {
+        if matches!(ch.kind, ChapterKind::Part | ChapterKind::Volume) || ch.kind.closes_part() {
             in_part = false;
+        }
+        // Après le dernier tome, les pages sur l'auteur concernent tout le coffret.
+        let whole_set = matches!(ch.kind, ChapterKind::AboutAuthor | ChapterKind::AlsoBy) && last_volume < Some(i);
+        if ch.kind == ChapterKind::Volume || whole_set {
+            in_volume = false;
         }
         // Les paragraphes vides (laissés par l'éditeur) n'ont rien à faire dans le livre.
         let mut blocks: Vec<Block> = ch
@@ -565,7 +589,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         }
         let mut drop_cap = false;
         if !ch.kind.is_ornamental()
-            && ch.kind != ChapterKind::Part
+            && !matches!(ch.kind, ChapterKind::Part | ChapterKind::Volume)
             && let Some(Block::Paragraph { inlines, align }) = blocks.iter_mut().find(|b| !matches!(b, Block::Image(_)))
         {
             add_lead(inlines);
@@ -584,11 +608,12 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             label,
             number: num,
             first_body: false,
-            in_part,
+            depth: u8::from(in_volume) + u8::from(in_part),
             drop_cap,
             blocks,
         });
         in_part |= ch.kind == ChapterKind::Part;
+        in_volume |= ch.kind == ChapterKind::Volume;
     }
 
     let lead_len = rendered.iter().take_while(|c| c.kind.is_ornamental()).count();

@@ -67,10 +67,11 @@ print cover with the right spine width. Your files stay on your computer.
   full book, for your website or newsletter.
 - **Large print edition**: the same text in 16 points or more, with its own trim
   size, ISBN and cover, to publish as a separate book.
+- **Box sets**: several volumes of a series in a single ebook.
 - **Preview by device**: see each section as on a Kindle, a Kobo, a phone or a
   tablet.
 - **Print cover**: spine width from page count and paper, bleed, free barcode
-  area; full cover PDF ready for KDP, or a template for your designer.
+  area; full cover PDF ready for KDP, IngramSpark or another printer, or a template for your designer.
 - **Pre-publication check**: wrong ISBN, missing metadata, placeholder text
   (TODO, lorem ipsum), repeated words, unclosed quotes, empty sections, cover
   resolution, page count… with a click to the passage and one-click fixes.
@@ -115,6 +116,7 @@ manuce build book.manuce --pdf --theme moderne --format 6x9
 manuce build book.manuce --epub --boutique toutes   # one EPUB per store
 manuce extrait book.manuce --chapitres 3 --lien https://…   # free sample
 manuce gros-caracteres book.manuce --couverture   # large print edition
+manuce coffret book1.manuce book2.manuce --titre "The Complete Series"   # box set
 manuce couverture book.manuce --image cover.jpg --papier creme
 manuce verifier book.manuce                     # pre-publication check
 manuce word book.manuce --reference             # .docx for the proofreader

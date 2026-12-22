@@ -32,6 +32,8 @@ pub fn large_print_book(book: &Book) -> Book {
     out.metadata.isbn_print = edition.isbn.clone();
     out.metadata.isbn_ebook = None;
     out.metadata.identifier = derived_identifier(&book.metadata.identifier, 0x55, "gros-caracteres");
+    // Plus de pages : le dos du livre courant ne convient pas non plus.
+    out.cover.spine = edition.spine;
     out.large_print = Some(edition);
     out
 }

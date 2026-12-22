@@ -51,7 +51,9 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 - [x] Aperçu par appareil (Kindle, Kobo, téléphone, tablette)
 - [ ] Aperçu côte à côte : écran et imprimé
 - [x] Extrait gratuit (premiers chapitres, avec une page « À suivre »)
-- [ ] Coffrets (plusieurs livres en un)
+- [x] Coffrets (plusieurs tomes dans un ebook)
+- [x] Couvertures pour IngramSpark et les autres imprimeurs
+- [ ] PDF en CMJN (PDF/X) pour les imprimeurs qui l'exigent
 - [x] Gros caractères (édition « large print »)
 - [x] Interface en anglais (catalogue partagé `i18n/*.json`)
 - [ ] Autres langues d'interface (contributions bienvenues)

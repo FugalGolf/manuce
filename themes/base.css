@@ -131,6 +131,9 @@ section.part .chapter-number { font-size: 0.95em; }
 section.part h1.chapter-title { font-size: 2em; }
 section.part p { text-indent: 0; text-align: center; }
 section.part > p { font-style: italic; }
+/* Tome d'un coffret : sa couverture vient sous son titre. */
+section.volume { margin-top: 8%; }
+section.volume .chapter-head { margin-bottom: 1.5em; }
 
 /* Page de titre */
 .titlepage { text-align: center; margin-top: 25%; }

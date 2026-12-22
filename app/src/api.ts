@@ -30,6 +30,11 @@ export const api = {
   exportEpub: (path: string, book: Book, store: StoreId | null = null) =>
     invoke<void>("export_epub", { path, book, store }),
   /** Extrait gratuit (EPUB ou PDF selon l'extension du fichier). */
+  /** Coffret de `book.box_set` ; renvoie les points à vérifier. */
+  exportBoxSet: (path: string, book: Book, store: StoreId | null) =>
+    invoke<string[]>("export_box_set", { path, book, store }),
+  /** Titre et auteur d'un projet. */
+  volumeInfo: (path: string) => invoke<[string, string]>("volume_info", { path }),
   exportSample: (path: string, book: Book, chapters: number, url: string | null) =>
     invoke<void>("export_sample", { path, book, chapters, url }),
   /** `large` : l'édition en gros caractères (aussi pour l'aperçu et la couverture). */

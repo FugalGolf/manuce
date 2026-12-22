@@ -2,7 +2,7 @@
 //
 // Reçoit les données préparées par manuce-core (src/cover.rs). Toutes les
 // dimensions sont en millimètres. De gauche à droite : quatrième de
-// couverture, dos, première de couverture, avec 3,2 mm de fond perdu.
+// couverture, dos, première de couverture, avec le fond perdu tout autour.
 //
 // En mode gabarit (`template`), on dessine seulement les repères sur fond
 // blanc, pour un graphiste.

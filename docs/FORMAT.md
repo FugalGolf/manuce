@@ -82,7 +82,7 @@ d'ouvrir un fichier d'une version de format plus récente que la sienne.
 |---|---|
 | `theme` | `classique`, `moderne`, `aldin`, `conte`, `suspense` |
 | `font` | Police du texte imprimé : `libertinus`, `eb-garamond`, `alegreya`, `spectral`. Absent : celle du thème. |
-| `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5`, `7x10` |
+| `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5`, `7x10`, `11x18cm`, `12x19cm`, `16x24cm` |
 | `font_size_pt` | de 8 à 16 |
 | `typography.smart_quotes` | guillemets et apostrophes courbes, tirets, points de suspension |
 | `typography.french_spacing` | `null` (selon la langue), `true`, `false` |
@@ -99,7 +99,10 @@ Facultative : un projet qui n'en a pas reçoit les valeurs par défaut.
 | `paper` | `white`, `cream` (par défaut), `standard_color` ou `premium_color`. L'épaisseur du dos en dépend (0,002252, 0,0025 ou 0,002347 pouce par page, valeurs d'Amazon KDP). |
 | `back_color` | Couleur du dos et de la quatrième, `#rrggbb`. Le texte passe en clair ou en foncé selon le contraste. |
 | `back_text` | Texte de la quatrième de couverture. Si `null`, Manuce reprend la description du livre. Un paragraphe par ligne. |
-| `spine_text` | Titre et auteur sur le dos. Ignoré sous 80 pages, comme l'exige Amazon. |
+| `spine_text` | Titre et auteur sur le dos. Ignoré sous 80 pages chez Amazon, 48 chez IngramSpark. |
+| `printer` | `kdp` (par défaut), `ingram_spark` ou `other`. |
+| `spine` | Dos donné par l'imprimeur : `{ "mm": 14.2, "pages": 240 }`. Ignoré chez Amazon, qui publie l'épaisseur de ses papiers. Si le livre n'a plus ce nombre de pages, le dos est ajusté et signalé. Absent : estimation. |
+| `stock` | Papier d'un autre imprimeur : `{ "gsm": 80, "bulk": 1.3, "bleed_mm": 5 }` (grammage, main, fond perdu). Dos estimé en mm = pages ÷ 2 × `gsm` × `bulk` ÷ 1000 + 0,3. |
 
 ## Édition en gros caractères (`large_print`, facultatif)
 
@@ -109,12 +112,22 @@ Facultative : un projet qui n'en a pas reçoit les valeurs par défaut.
 
 Réglages de l'édition pour lecteurs malvoyants, dérivée du livre à l'export :
 taille du texte (de 16 à 24 points), format (voir `trim`), ISBN propre à cette
-édition, et bandeau « Gros caractères » sur la couverture. Tout le reste vient
-du livre.
+édition, et bandeau « Gros caractères » sur la couverture, et `spine` si l'imprimeur
+a donné le dos de cette édition. Tout le reste vient du livre.
+
+## Coffret (`box_set`, facultatif)
+
+```json
+"box_set": { "title": "L'intégrale", "volumes": ["", "tome2.manuce"], "cover_image": "coffret.jpg", "isbn": "978-…", "show_covers": true }
+```
+
+Plusieurs tomes dans un seul EPUB. `volumes` liste les projets dans l'ordre ; un
+chemin vide désigne le livre lui-même. Les tomes sont relus à chaque export, et
+prennent le thème et les réglages de ce livre.
 
 ## Chemins de fichiers
 
-`cover.front_image`, `source.path` et le `path` des images du texte sont enregistrés **relativement au
+`cover.front_image`, `source.path`, les fichiers de `box_set` et le `path` des images du texte sont enregistrés **relativement au
 projet** quand le fichier se trouve dans le dossier du projet ou un de ses
 sous-dossiers (séparateur `/`), et en chemin absolu sinon. Rangez l'image et
 le manuscrit à côté du `.manuce` : vous pourrez déplacer ou partager le dossier

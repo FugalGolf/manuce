@@ -1,8 +1,13 @@
-//! Couverture du livre imprimé : calcul des dimensions selon les règles
-//! d'Amazon KDP, couverture complète (quatrième, dos, première) et gabarit
+//! Couverture du livre imprimé : calcul des dimensions selon les règles de
+//! l'imprimeur, couverture complète (quatrième, dos, première) et gabarit
 //! avec les repères pour un graphiste.
 //!
-//! Règles appliquées (aide KDP « Create a Paperback Cover ») :
+//! Amazon KDP publie l'épaisseur de ses papiers : le dos est exact. Les autres
+//! la donnent livre par livre (calculateur, gabarit, devis) : l'auteur la
+//! recopie dans son projet, et Manuce n'affiche en attendant qu'une estimation,
+//! signalée comme telle. Un dos faux fait refuser ou mal plier la couverture.
+//!
+//! Règles d'Amazon (aide KDP « Create a Paperback Cover ») :
 //! - dos = nombre de pages × épaisseur du papier (voir [`Paper::thickness_in`]) ;
 //! - fond perdu de 0,125 po (3,2 mm) en haut, en bas et sur les bords extérieurs ;
 //! - texte à au moins 0,125 po à l'intérieur de la coupe, et à 0,0625 po des
@@ -16,15 +21,17 @@ use serde::Serialize;
 use crate::export::pdf::{compile_typst, pdf_bytes, print_report};
 use crate::images::{ImageInfo, load_image};
 use crate::large_print::mentions;
-use crate::model::{Book, Paper, primary_language};
+use crate::model::{Book, Paper, Printer, primary_language};
 use crate::typography::{self, THIN_NBSP, TypoOptions};
 use crate::{Error, tr};
 
 const INCH_MM: f32 = 25.4;
+/// Fond perdu d'Amazon KDP et d'IngramSpark.
 pub const BLEED_MM: f32 = 0.125 * INCH_MM;
 pub const TEXT_MARGIN_MM: f32 = 0.125 * INCH_MM;
 pub const SPINE_MARGIN_MM: f32 = 0.0625 * INCH_MM;
-pub const SPINE_TEXT_MIN_PAGES: usize = 80;
+/// Couverture elle-même, qui s'ajoute à l'épaisseur des feuilles (estimation).
+const COVER_THICKNESS_MM: f32 = 0.3;
 pub const BARCODE_W_MM: f32 = 2.0 * INCH_MM;
 pub const BARCODE_H_MM: f32 = 1.2 * INCH_MM;
 pub const BARCODE_MARGIN_MM: f32 = 0.25 * INCH_MM;
@@ -45,34 +52,119 @@ pub struct CoverLayout {
     pub trim_h_mm: f32,
     pub bleed_mm: f32,
     pub spine_mm: f32,
+    pub spine_source: SpineSource,
     pub total_w_mm: f32,
     pub total_h_mm: f32,
-    /// KDP autorise le texte sur le dos.
+    /// L'imprimeur accepte du texte sur le dos.
     pub spine_text_allowed: bool,
+}
+
+/// D'où vient l'épaisseur du dos.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SpineSource {
+    /// Calculée ou donnée par l'imprimeur pour ce nombre de pages.
+    Exact,
+    /// Donnée par l'imprimeur pour un autre nombre de pages, puis ajustée.
+    Adjusted,
+    /// Estimée d'après le papier.
+    Estimated,
+}
+
+/// Nombre de pages à partir duquel l'imprimeur accepte du texte sur le dos.
+/// (Les autres n'ont pas de seuil commun : seule la largeur compte.)
+pub fn spine_text_min_pages(printer: Printer) -> usize {
+    match printer {
+        Printer::Kdp => 80,
+        Printer::IngramSpark => 48,
+        Printer::Other => 0,
+    }
+}
+
+/// Fond perdu demandé par l'imprimeur du livre.
+pub fn bleed_mm(book: &Book) -> f32 {
+    match book.cover.printer {
+        Printer::Kdp | Printer::IngramSpark => BLEED_MM,
+        Printer::Other => book.cover.stock.bleed_mm.clamp(0.0, 20.0),
+    }
+}
+
+/// Distance entre le texte et la coupe.
+fn text_margin_mm(printer: Printer) -> f32 {
+    match printer {
+        Printer::Kdp => TEXT_MARGIN_MM,
+        // Par prudence : une coupe se décale facilement de deux ou trois millimètres.
+        Printer::IngramSpark => 0.25 * INCH_MM,
+        Printer::Other => 5.0,
+    }
+}
+
+fn spine(book: &Book, pages: usize) -> (f32, SpineSource) {
+    let cover = &book.cover;
+    let by_paper = pages as f32 * cover.paper.thickness_in() * INCH_MM;
+    if cover.printer == Printer::Kdp {
+        return (by_paper, SpineSource::Exact);
+    }
+    match cover.spine.filter(|s| s.mm > 0.0 && s.mm.is_finite()) {
+        Some(s) => match s.pages {
+            Some(known) if known != pages && known > 0 => (s.mm * pages as f32 / known as f32, SpineSource::Adjusted),
+            _ => (s.mm, SpineSource::Exact),
+        },
+        // Des papiers proches de ceux d'Amazon.
+        None if cover.printer == Printer::IngramSpark => (by_paper, SpineSource::Estimated),
+        None => {
+            let leaves = pages.div_ceil(2) as f32;
+            let sheets = leaves * cover.stock.gsm.max(0.0) * cover.stock.bulk.max(0.0) / 1000.0;
+            (sheets + COVER_THICKNESS_MM, SpineSource::Estimated)
+        }
+    }
+}
+
+/// Avertissement si le dos n'est pas celui de l'imprimeur pour ce livre.
+pub fn spine_warning(book: &Book, layout: &CoverLayout) -> Option<String> {
+    let mm = fr(layout.spine_mm, 1);
+    match layout.spine_source {
+        SpineSource::Exact => None,
+        SpineSource::Adjusted => Some(tr!(
+            "Dos ajusté à {mm} mm : l'imprimeur avait donné {given} mm pour {known} pages, et le livre en fait {pages}. Demandez-lui la nouvelle épaisseur.",
+            mm = mm,
+            given = fr(book.cover.spine.map_or(0.0, |s| s.mm), 1),
+            known = book.cover.spine.and_then(|s| s.pages).unwrap_or(0),
+            pages = layout.pages
+        )),
+        SpineSource::Estimated => Some(tr!(
+            "Dos estimé à {mm} mm. Avant d'imprimer, demandez à l'imprimeur l'épaisseur exacte pour {pages} pages et indiquez-la.",
+            mm = mm,
+            pages = layout.pages
+        )),
+    }
 }
 
 /// Dimensions de la couverture pour un intérieur de `pages` pages.
 pub fn layout(book: &Book, pages: usize) -> CoverLayout {
     let (trim_w_mm, trim_h_mm) = book.settings.trim.size_mm();
     let paper = book.cover.paper;
-    let spine_mm = pages as f32 * paper.thickness_in() * INCH_MM;
+    let (spine_mm, spine_source) = spine(book, pages);
+    let bleed_mm = bleed_mm(book);
     CoverLayout {
         pages,
         paper,
         trim_w_mm,
         trim_h_mm,
-        bleed_mm: BLEED_MM,
+        bleed_mm,
         spine_mm,
-        total_w_mm: 2.0 * BLEED_MM + 2.0 * trim_w_mm + spine_mm,
-        total_h_mm: 2.0 * BLEED_MM + trim_h_mm,
-        spine_text_allowed: pages >= SPINE_TEXT_MIN_PAGES,
+        spine_source,
+        total_w_mm: 2.0 * bleed_mm + 2.0 * trim_w_mm + spine_mm,
+        total_h_mm: 2.0 * bleed_mm + trim_h_mm,
+        spine_text_allowed: pages >= spine_text_min_pages(book.cover.printer),
     }
 }
 
 /// Taille de la zone de première de couverture (fond perdu compris), en mm.
 pub fn front_panel_mm(book: &Book) -> (f32, f32) {
     let (w, h) = book.settings.trim.size_mm();
-    (w + BLEED_MM, h + 2.0 * BLEED_MM)
+    let bleed = bleed_mm(book);
+    (w + bleed, h + 2.0 * bleed)
 }
 
 /// Résolution effective de l'image de couverture (elle couvre toute la première).
@@ -194,7 +286,8 @@ impl GuideLabels {
 fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, CoverReport), Error> {
     let pages = print_report(book)?.pages;
     let layout = layout(book, pages);
-    let mut warnings = Vec::new();
+    let printer = book.cover.printer;
+    let mut warnings: Vec<String> = spine_warning(book, &layout).into_iter().collect();
     let typo = TypoOptions::for_language(&book.metadata.language, &book.settings.typography, THIN_NBSP);
     let text = |s: &str| typography::apply_str(s.trim(), &typo);
 
@@ -236,9 +329,10 @@ fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, Co
     let mut spine_show = book.cover.spine_text && !template;
     if book.cover.spine_text && !layout.spine_text_allowed {
         warnings.push(tr!(
-            "Le livre fait {pages} pages : Amazon n'imprime pas de texte sur le dos sous {min} pages.",
+            "Le livre fait {pages} pages : {printer} n'imprime pas de texte sur le dos sous {min} pages.",
             pages = pages,
-            min = SPINE_TEXT_MIN_PAGES
+            printer = crate::i18n::translate(printer.name()),
+            min = spine_text_min_pages(printer)
         ));
         spine_show = false;
     } else if spine_show && size_pt < 6.0 {
@@ -267,8 +361,12 @@ fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, Co
         hi = fr(layout.total_h_mm / INCH_MM, 3),
         spine = fr(layout.spine_mm, 1),
         pages = pages,
-        paper = crate::i18n::translate(layout.paper.label()),
-        bleed = fr(BLEED_MM, 1)
+        paper = if printer == Printer::Other {
+            format!("{} g/m²", fr(book.cover.stock.gsm, 0))
+        } else {
+            crate::i18n::translate(layout.paper.label())
+        },
+        bleed = fr(layout.bleed_mm, 1)
     );
     let data = CoverData {
         layout,
@@ -295,7 +393,7 @@ fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, Co
         },
         lang,
         barcode: Barcode { w_mm: BARCODE_W_MM, h_mm: BARCODE_H_MM, margin_mm: BARCODE_MARGIN_MM },
-        text_margin_mm: TEXT_MARGIN_MM,
+        text_margin_mm: text_margin_mm(printer),
         spine_margin_mm: SPINE_MARGIN_MM,
         back_margin_mm: BACK_MARGIN_MM,
         summary: summary.clone(),
@@ -323,7 +421,7 @@ pub fn preview_cover_svg(book: &Book, template: bool) -> Result<(String, CoverRe
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::TrimSize;
+    use crate::model::{PrinterSpine, Stock, TrimSize};
 
     #[test]
     fn kdp_example_6x9_300_pages_cream() {
@@ -337,6 +435,39 @@ mod tests {
         assert!((l.total_h_mm / INCH_MM - 9.25).abs() < 0.001);
         assert!(l.spine_text_allowed);
         assert!(!layout(&book, 79).spine_text_allowed);
+    }
+
+    #[test]
+    fn other_printers() {
+        let mut book = Book::new("T", "A");
+        book.settings.trim = TrimSize::A5;
+        book.cover.printer = Printer::Other;
+        book.cover.stock = Stock { gsm: 90.0, bulk: 1.2, bleed_mm: 5.0 };
+        // 50 feuilles × 90 g × 1,2 = 5,4 mm, plus la couverture.
+        let l = layout(&book, 100);
+        assert!((l.spine_mm - 5.7).abs() < 0.01);
+        assert_eq!(l.spine_source, SpineSource::Estimated);
+        assert!((l.total_h_mm - 220.0).abs() < 0.01 && (l.total_w_mm - 311.7).abs() < 0.01);
+        assert!(spine_warning(&book, &l).is_some());
+
+        // L'épaisseur de l'imprimeur l'emporte, tant que le livre ne change pas.
+        book.cover.spine = Some(PrinterSpine { mm: 6.2, pages: Some(100) });
+        let l = layout(&book, 100);
+        assert_eq!((l.spine_mm, l.spine_source), (6.2, SpineSource::Exact));
+        assert_eq!(spine_warning(&book, &l), None);
+        let l = layout(&book, 200);
+        assert_eq!((l.spine_mm, l.spine_source), (12.4, SpineSource::Adjusted));
+
+        // Amazon calcule la sienne, et l'édition en gros caractères n'en hérite pas.
+        assert_eq!(crate::large_print::large_print_book(&book).cover.spine, None);
+        book.cover.printer = Printer::Kdp;
+        assert!((layout(&book, 100).spine_mm - 6.35).abs() < 0.01);
+        assert_eq!(layout(&book, 100).bleed_mm, BLEED_MM);
+
+        book.cover.printer = Printer::IngramSpark;
+        book.cover.spine = None;
+        assert_eq!(layout(&book, 100).spine_source, SpineSource::Estimated);
+        assert!(layout(&book, 48).spine_text_allowed && !layout(&book, 47).spine_text_allowed);
     }
 
     #[test]

@@ -550,6 +550,7 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
         source: None,
         store_links: Vec::new(),
         large_print: None,
+        box_set: None,
     };
     book.renumber_ids();
     book

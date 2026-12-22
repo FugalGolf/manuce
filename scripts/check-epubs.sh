@@ -20,6 +20,9 @@ cp "$root/exemples/manuscrit-exemple.docx" "$root/exemples/sample-manuscript.md"
 cp "$root/docs/images/cover-fr.png" "$out/carte.png"
 printf '%s\n\n' '# Chapitre 1' '![La carte](carte.png "Les îles")' 'Il pleuvait.' '![](carte.png)' > "$out/illustre.md"
 "$manuce" build "$out/illustre.md" --epub --titre "Les îles" --auteur "Camille Martin"
+# Un coffret : le livre à parties, le livre illustré et leurs couvertures.
+"$manuce" import "$out/manuscrit-exemple.docx" -o "$out/tome1.manuce" > /dev/null
+"$manuce" coffret "$out/tome1.manuce" "$out/illustre.md" --titre "Coffret" --couverture "$out/carte.png" -o "$out/coffret.epub"
 
 status=0
 for epub in "$out"/*.epub; do

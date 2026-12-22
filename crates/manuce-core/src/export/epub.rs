@@ -194,6 +194,7 @@ fn semantics(kind: ChapterKind) -> (&'static str, Option<(&'static str, &'static
     match kind {
         Chapter => ("bodymatter", Some(("chapter", "doc-chapter"))),
         Part => ("bodymatter", Some(("part", "doc-part"))),
+        Volume => ("bodymatter", Some(("volume", "doc-part"))),
         Dedication => ("frontmatter", Some(("dedication", "doc-dedication"))),
         Epigraph => ("frontmatter", Some(("epigraph", "doc-epigraph"))),
         Foreword => ("frontmatter", Some(("foreword", "doc-foreword"))),
@@ -209,6 +210,7 @@ fn kind_class(kind: ChapterKind) -> &'static str {
     match kind {
         Chapter => "chapter",
         Part => "part",
+        Volume => "part volume",
         Dedication => "dedication",
         Epigraph => "epigraph",
         Foreword => "foreword",
@@ -290,37 +292,56 @@ struct Entry {
     href: String,
     title: String,
     in_toc: bool,
-    /// Appartient à la partie qui précède.
-    in_part: bool,
+    /// Niveau dans la table des matières (voir [`RenderChapter::depth`]).
+    depth: u8,
     landmark: Option<&'static str>,
 }
 
-/// Entrées de la table des matières : celles du premier niveau, chacune avec
-/// les chapitres qui en dépendent (ceux d'une partie).
-fn toc_groups(entries: &[Entry]) -> Vec<(&Entry, Vec<&Entry>)> {
-    let mut groups: Vec<(&Entry, Vec<&Entry>)> = Vec::new();
-    for e in entries.iter().filter(|e| e.in_toc) {
-        match groups.last_mut() {
-            Some((_, chapters)) if e.in_part => chapters.push(e),
-            _ => groups.push((e, Vec::new())),
-        }
+/// Une ligne de la table des matières, avec celles qui en dépendent : les
+/// chapitres d'une partie, les parties d'un tome.
+struct TocNode<'a> {
+    entry: &'a Entry,
+    children: Vec<TocNode<'a>>,
+}
+
+impl TocNode<'_> {
+    /// Nombre de niveaux, celui-ci compris.
+    fn levels(&self) -> usize {
+        1 + self.children.iter().map(TocNode::levels).max().unwrap_or(0)
     }
-    groups
+}
+
+fn toc_tree(entries: &[Entry]) -> Vec<TocNode<'_>> {
+    let mut roots: Vec<TocNode> = Vec::new();
+    for entry in entries.iter().filter(|e| e.in_toc) {
+        let mut level = &mut roots;
+        // Sans titre, une partie n'est pas dans la table : ses chapitres remontent d'un niveau.
+        for _ in 0..entry.depth {
+            if level.is_empty() {
+                break;
+            }
+            level = &mut level.last_mut().expect("niveau non vide").children;
+        }
+        level.push(TocNode { entry, children: Vec::new() });
+    }
+    roots
+}
+
+fn nav_items(nodes: &[TocNode], out: &mut String) {
+    for node in nodes {
+        out.push_str(&format!("<li><a href=\"{}\">{}</a>", node.entry.href, esc(&node.entry.title)));
+        if !node.children.is_empty() {
+            out.push_str("\n<ol>\n");
+            nav_items(&node.children, out);
+            out.push_str("</ol>\n");
+        }
+        out.push_str("</li>\n");
+    }
 }
 
 fn nav_document(data: &RenderData, entries: &[Entry]) -> String {
     let mut toc = String::new();
-    for (part, chapters) in toc_groups(entries) {
-        toc.push_str(&format!("<li><a href=\"{}\">{}</a>", part.href, esc(&part.title)));
-        if !chapters.is_empty() {
-            toc.push_str("\n<ol>\n");
-            for e in chapters {
-                toc.push_str(&format!("<li><a href=\"{}\">{}</a></li>\n", e.href, esc(&e.title)));
-            }
-            toc.push_str("</ol>\n");
-        }
-        toc.push_str("</li>\n");
-    }
+    nav_items(&toc_tree(entries), &mut toc);
     let mut landmarks =
         format!("<li><a epub:type=\"toc\" href=\"nav.xhtml#toc\">{}</a></li>\n", esc(&data.labels.contents));
     if let Some(e) = entries.iter().find(|e| e.landmark == Some("cover")) {
@@ -345,25 +366,25 @@ fn nav_document(data: &RenderData, entries: &[Entry]) -> String {
 }
 
 fn ncx(data: &RenderData, entries: &[Entry]) -> String {
-    let mut points = String::new();
-    let mut n = 0;
-    let mut open = |e: &Entry| {
-        n += 1;
-        format!(
-            "<navPoint id=\"np{n}\" playOrder=\"{n}\"><navLabel><text>{}</text></navLabel><content src=\"{}\"/>",
-            esc(&e.title),
-            e.href,
-        )
-    };
-    let groups = toc_groups(entries);
-    let depth = if groups.iter().any(|(_, chapters)| !chapters.is_empty()) { 2 } else { 1 };
-    for (part, chapters) in groups {
-        points.push_str(&open(part));
-        for e in chapters {
-            points.push_str(&format!("\n{}</navPoint>", open(e)));
+    fn walk(nodes: &[TocNode], n: &mut usize, out: &mut String) {
+        for node in nodes {
+            *n += 1;
+            out.push_str(&format!(
+                "<navPoint id=\"np{n}\" playOrder=\"{n}\"><navLabel><text>{}</text></navLabel><content src=\"{}\"/>",
+                esc(&node.entry.title),
+                node.entry.href,
+            ));
+            if !node.children.is_empty() {
+                out.push('\n');
+                walk(&node.children, n, out);
+            }
+            out.push_str("</navPoint>\n");
         }
-        points.push_str("</navPoint>\n");
     }
+    let tree = toc_tree(entries);
+    let depth = tree.iter().map(TocNode::levels).max().unwrap_or(1);
+    let mut points = String::new();
+    walk(&tree, &mut 0, &mut points);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\" xml:lang=\"{}\">\n\
@@ -512,7 +533,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/cover.xhtml".into(),
                 title: data.labels.cover.clone(),
                 in_toc: false,
-                in_part: false,
+                depth: 0,
                 landmark: Some("cover"),
             },
             xhtml(&data, &data.labels.cover, "cover", &body, "../css/style.css"),
@@ -525,7 +546,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/titlepage.xhtml".into(),
                 title: data.meta.title.clone(),
                 in_toc: false,
-                in_part: false,
+                depth: 0,
                 landmark: None,
             },
             xhtml(&data, &data.meta.title, "frontmatter", &title_page(&data), "../css/style.css"),
@@ -538,7 +559,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/copyright.xhtml".into(),
                 title: "Copyright".into(),
                 in_toc: false,
-                in_part: false,
+                depth: 0,
                 landmark: None,
             },
             xhtml(&data, "Copyright", "frontmatter", &copyright_page(&data), "../css/style.css"),
@@ -553,7 +574,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: format!("text/{}.xhtml", ch.id),
                 title,
                 in_toc: ch.toc,
-                in_part: false,
+                depth: 0,
                 landmark: None,
             },
             html,
@@ -566,19 +587,20 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
         let (body_type, _) = semantics(ch.kind);
         let title = ch.nav_title(&data.meta.lang).unwrap_or_else(|| data.meta.title.clone());
         let html = xhtml(&data, &title, body_type, &chapter_section(ch, &data), "../css/style.css");
-        let landmark = if !body_marked && matches!(ch.kind, ChapterKind::Chapter | ChapterKind::Part) {
-            body_marked = true;
-            Some("bodymatter")
-        } else {
-            None
-        };
+        let landmark =
+            if !body_marked && matches!(ch.kind, ChapterKind::Chapter | ChapterKind::Part | ChapterKind::Volume) {
+                body_marked = true;
+                Some("bodymatter")
+            } else {
+                None
+            };
         files.push((
             Entry {
                 id: ch.id.clone(),
                 href: format!("text/{}.xhtml", ch.id),
                 title,
                 in_toc: ch.toc,
-                in_part: ch.in_part,
+                depth: ch.depth,
                 landmark,
             },
             html,
@@ -592,7 +614,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
             href: e.href.clone(),
             title: e.title.clone(),
             in_toc: e.in_toc,
-            in_part: e.in_part,
+            depth: e.depth,
             landmark: e.landmark,
         })
         .collect();

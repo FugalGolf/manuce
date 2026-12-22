@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use manuce_core::check::Severity;
-use manuce_core::model::{ChapterKind, LargePrint, Paper, Store, TrimSize, section_numbers};
+use manuce_core::model::{
+    BoxSet, ChapterKind, LargePrint, Paper, Printer, PrinterSpine, Store, TrimSize, section_numbers,
+};
 use manuce_core::{Book, themes};
 
 #[derive(Parser)]
@@ -53,7 +55,7 @@ enum Command {
         /// Police du texte : libertinus, eb-garamond, alegreya, spectral (par défaut : celle du thème)
         #[arg(long)]
         police: Option<String>,
-        /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 13x20cm, a5, 7x10
+        /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 7x10, a5, 11x18cm, 12x19cm, 13x20cm, 16x24cm
         #[arg(long)]
         format: Option<String>,
         /// Taille du texte en points
@@ -84,6 +86,31 @@ enum Command {
         #[arg(long)]
         pdf: bool,
         /// Fichier à créer (par défaut : <entrée>-extrait.epub ou .pdf)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Réunit plusieurs tomes dans un seul ebook (EPUB)
+    Coffret {
+        /// Les tomes dans l'ordre, ou un seul projet qui contient déjà un coffret.
+        /// Le premier donne son thème et ses réglages.
+        #[arg(required = true)]
+        tomes: Vec<PathBuf>,
+        /// Titre du coffret
+        #[arg(long)]
+        titre: Option<String>,
+        /// Image de couverture du coffret (JPEG ou PNG)
+        #[arg(long)]
+        couverture: Option<PathBuf>,
+        /// ISBN du coffret
+        #[arg(long)]
+        isbn: Option<String>,
+        /// Ne pas montrer la couverture de chaque tome
+        #[arg(long)]
+        sans_couvertures: bool,
+        /// EPUB pour une boutique : amazon, apple, kobo, google, barnes-noble
+        #[arg(long)]
+        boutique: Option<String>,
+        /// Fichier à créer (par défaut : <titre>.epub à côté du premier tome)
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
@@ -145,6 +172,21 @@ enum Command {
         /// Couleur du dos et de la quatrième (#rrggbb)
         #[arg(long)]
         couleur: Option<String>,
+        /// Imprimeur : amazon, ingramspark, autre
+        #[arg(long)]
+        imprimeur: Option<String>,
+        /// Épaisseur du dos donnée par l'imprimeur, en mm (sauf Amazon)
+        #[arg(long)]
+        dos: Option<f32>,
+        /// Fond perdu, en mm (imprimeur « autre » ; 5 par défaut)
+        #[arg(long)]
+        fond_perdu: Option<f32>,
+        /// Grammage du papier, en g/m² (imprimeur « autre » ; 80 par défaut)
+        #[arg(long)]
+        grammage: Option<f32>,
+        /// Main du papier (imprimeur « autre » ; 1,3 par défaut, 1,8 à 2 pour un bouffant)
+        #[arg(long)]
+        main: Option<f32>,
     },
     /// Contrôle avant publication
     Verifier {
@@ -173,6 +215,11 @@ fn load(path: &Path) -> Result<Book> {
     book.with_context(|| format!("impossible d'ouvrir {}", path.display()))
 }
 
+fn parse_store(id: &str) -> Result<Store> {
+    Store::from_id(id)
+        .with_context(|| format!("boutique inconnue « {id} » (amazon, apple, kobo, google, barnes-noble)"))
+}
+
 fn parse_trim(id: &str) -> Result<TrimSize> {
     TrimSize::from_id(id).with_context(|| {
         let ids: Vec<_> = TrimSize::ALL.iter().map(|t| t.id()).collect();
@@ -192,6 +239,7 @@ fn kind_label(kind: ChapterKind) -> &'static str {
         ChapterKind::Acknowledgments => "remerciements",
         ChapterKind::AboutAuthor => "à propos de l'auteur",
         ChapterKind::AlsoBy => "du même auteur",
+        ChapterKind::Volume => "tome",
     }
 }
 
@@ -223,7 +271,19 @@ fn main() -> Result<()> {
             println!("\nProjet enregistré : {}", out.display());
         }
         Command::Info { entree } => print_info(&load(&entree)?),
-        Command::Couverture { entree, output, gabarit, image, papier, couleur } => {
+        Command::Couverture {
+            entree,
+            output,
+            gabarit,
+            image,
+            papier,
+            couleur,
+            imprimeur,
+            dos,
+            fond_perdu,
+            grammage,
+            main,
+        } => {
             let mut book = load(&entree)?;
             if let Some(img) = image {
                 book.cover.front_image = Some(std::path::absolute(&img)?.to_string_lossy().into_owned());
@@ -240,6 +300,27 @@ fn main() -> Result<()> {
             if let Some(c) = couleur {
                 book.cover.back_color = c;
             }
+            if let Some(name) = imprimeur {
+                book.cover.printer = match name.to_lowercase().as_str() {
+                    "amazon" | "kdp" => Printer::Kdp,
+                    "ingramspark" | "ingram" => Printer::IngramSpark,
+                    "autre" => Printer::Other,
+                    _ => bail!("imprimeur inconnu « {name} » (amazon, ingramspark, autre)"),
+                };
+            }
+            if book.cover.printer == Printer::Kdp && dos.is_some() {
+                bail!("--dos : Amazon calcule l'épaisseur du dos ; ajoutez --imprimeur ingramspark ou autre");
+            }
+            if book.cover.printer != Printer::Other && (fond_perdu.or(grammage).or(main)).is_some() {
+                bail!("--fond-perdu, --grammage et --main demandent --imprimeur autre");
+            }
+            if let Some(mm) = dos {
+                book.cover.spine = Some(PrinterSpine { mm, pages: None });
+            }
+            let stock = &mut book.cover.stock;
+            stock.bleed_mm = fond_perdu.unwrap_or(stock.bleed_mm);
+            stock.gsm = grammage.unwrap_or(stock.gsm);
+            stock.bulk = main.unwrap_or(stock.bulk);
             let suffix = if gabarit { "gabarit" } else { "couverture" };
             let out = output.unwrap_or_else(|| {
                 let stem = entree.file_stem().and_then(|s| s.to_str()).unwrap_or("livre");
@@ -298,6 +379,38 @@ fn main() -> Result<()> {
             let bytes = if pdf { manuce_core::export_pdf(&sample)?.pdf } else { manuce_core::export_epub(&sample)? };
             std::fs::write(&out, bytes)?;
             println!("Extrait : {}", out.display());
+        }
+        Command::Coffret { tomes, titre, couverture, isbn, sans_couvertures, boutique, output } => {
+            let store = boutique.as_deref().map(parse_store).transpose()?;
+            let volumes = tomes.iter().map(|p| load(p)).collect::<Result<Vec<_>>>()?;
+            let mut base = volumes[0].clone();
+            let saved = base.box_set.take();
+            if volumes.len() == 1 && saved.is_none() {
+                bail!("donnez au moins deux tomes");
+            }
+            // Les réglages enregistrés dans l'application servent si on ne donne que ce projet.
+            let mut set = if volumes.len() == 1 { saved.unwrap_or_default() } else { BoxSet::default() };
+            set.title = titre.unwrap_or(set.title);
+            set.isbn = isbn.or(set.isbn);
+            set.show_covers &= !sans_couvertures;
+            if let Some(img) = couverture {
+                set.cover_image = Some(std::path::absolute(&img)?.to_string_lossy().into_owned());
+            }
+            let done = if volumes.len() == 1 {
+                base.box_set = Some(set);
+                manuce_core::box_set::box_set_book(&base)?
+            } else {
+                manuce_core::box_set::assemble(&base, &set, &volumes)?
+            };
+            let out = output.unwrap_or_else(|| {
+                let name = done.book.metadata.title.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "");
+                tomes[0].with_file_name(format!("{}.epub", name.trim()))
+            });
+            std::fs::write(&out, manuce_core::export::epub::export_epub_for(&done.book, store)?)?;
+            println!("Coffret : {} ({} tomes, {} mots)", out.display(), done.volumes, done.book.word_count());
+            for w in &done.warnings {
+                println!("  ⚠ {w}");
+            }
         }
         Command::GrosCaracteres { entree, taille, format, isbn, couverture, out_dir } => {
             let mut book = load(&entree)?;

@@ -24,7 +24,7 @@ use typst_layout::PagedDocument;
 
 use super::prepare::{RenderData, Target, kdp_min_inner_mm, prepare};
 use crate::Error;
-use crate::model::Book;
+use crate::model::{Book, Printer};
 use crate::themes::{self, BASE_TYP, Theme};
 
 /// Résultat d'une mise en page imprimée.
@@ -212,13 +212,14 @@ fn compose(book: &Book, strict: bool) -> Result<(PagedDocument, PrintReport), Er
 
     let pages = document.pages().len();
     let mut warnings = Vec::new();
-    if pages < 24 {
+    let kdp = book.cover.printer == Printer::Kdp;
+    if kdp && pages < 24 {
         warnings.push(crate::tr!(
             "Le livre fait {pages} pages : Amazon KDP en exige au moins 24 pour un livre broché.",
             pages = pages
         ));
     }
-    if pages > 828 {
+    if kdp && pages > 828 {
         warnings.push(crate::tr!(
             "Le livre fait {pages} pages : c'est plus que le maximum d'Amazon KDP (828).",
             pages = pages

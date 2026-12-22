@@ -42,6 +42,33 @@ pub struct Book {
     /// Réglages de l'édition en gros caractères (voir [`crate::large_print`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub large_print: Option<LargePrint>,
+    /// Coffret dont ce livre fait partie (voir [`crate::box_set`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_set: Option<BoxSet>,
+}
+
+/// Un coffret : plusieurs tomes dans un seul ebook.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BoxSet {
+    pub title: String,
+    /// Projets `.manuce` des tomes, dans l'ordre. Un chemin vide désigne le
+    /// livre qui porte le coffret.
+    pub volumes: Vec<String>,
+    /// Couverture du coffret (JPEG ou PNG).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_image: Option<String>,
+    /// ISBN propre au coffret.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isbn: Option<String>,
+    /// Montre la couverture de chaque tome sur sa page d'ouverture.
+    pub show_covers: bool,
+}
+
+impl Default for BoxSet {
+    fn default() -> Self {
+        Self { title: String::new(), volumes: vec![String::new()], cover_image: None, isbn: None, show_covers: true }
+    }
 }
 
 /// Édition en gros caractères : ce qui la distingue du livre courant.
@@ -56,6 +83,9 @@ pub struct LargePrint {
     pub isbn: Option<String>,
     /// Bandeau « Gros caractères » en haut de la première de couverture.
     pub cover_mention: bool,
+    /// Dos indiqué par l'imprimeur pour cette édition, plus épaisse.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spine: Option<PrinterSpine>,
 }
 
 impl LargePrint {
@@ -66,7 +96,7 @@ impl LargePrint {
 
 impl Default for LargePrint {
     fn default() -> Self {
-        Self { font_size_pt: Self::MIN_SIZE_PT, trim: TrimSize::In6x9, isbn: None, cover_mention: true }
+        Self { font_size_pt: Self::MIN_SIZE_PT, trim: TrimSize::In6x9, isbn: None, cover_mention: true, spine: None }
     }
 }
 
@@ -160,11 +190,86 @@ pub struct Cover {
     pub back_text: Option<String>,
     /// Titre et auteur sur le dos (seulement à partir de 80 pages).
     pub spine_text: bool,
+    #[serde(skip_serializing_if = "Printer::is_default")]
+    pub printer: Printer,
+    /// Épaisseur du dos indiquée par l'imprimeur (sauf Amazon, qui publie la sienne).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spine: Option<PrinterSpine>,
+    /// Papier et fond perdu d'un autre imprimeur.
+    #[serde(skip_serializing_if = "Stock::is_default")]
+    pub stock: Stock,
 }
 
 impl Default for Cover {
     fn default() -> Self {
-        Self { front_image: None, paper: Paper::Cream, back_color: "#1f2a3a".into(), back_text: None, spine_text: true }
+        Self {
+            front_image: None,
+            paper: Paper::Cream,
+            back_color: "#1f2a3a".into(),
+            back_text: None,
+            spine_text: true,
+            printer: Printer::Kdp,
+            spine: None,
+            stock: Stock::default(),
+        }
+    }
+}
+
+/// L'imprimeur du livre : ses règles décident des dimensions de la couverture.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Printer {
+    #[default]
+    Kdp,
+    IngramSpark,
+    /// Tout autre imprimeur, notamment européen.
+    Other,
+}
+
+impl Printer {
+    fn is_default(&self) -> bool {
+        *self == Printer::Kdp
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Printer::Kdp => "Amazon KDP",
+            Printer::IngramSpark => "IngramSpark",
+            Printer::Other => crate::tr_noop!("Autre imprimeur"),
+        }
+    }
+}
+
+/// Épaisseur du dos donnée par un imprimeur, et le nombre de pages auquel
+/// elle correspond : elle n'est plus juste si le livre change.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct PrinterSpine {
+    pub mm: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pages: Option<usize>,
+}
+
+/// Papier d'un imprimeur qui ne publie pas ses épaisseurs.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Stock {
+    /// Grammage, en g/m².
+    pub gsm: f32,
+    /// « Main » : épaisseur en microns d'un papier de 1 g/m² (1,3 environ
+    /// pour un offset, 1,8 à 2 pour un bouffant).
+    pub bulk: f32,
+    pub bleed_mm: f32,
+}
+
+impl Stock {
+    fn is_default(&self) -> bool {
+        *self == Stock::default()
+    }
+}
+
+impl Default for Stock {
+    fn default() -> Self {
+        Self { gsm: 80.0, bulk: 1.3, bleed_mm: 5.0 }
     }
 }
 
@@ -390,10 +495,19 @@ pub enum TrimSize {
     /// Grand format, pour l'édition en gros caractères ou les livres illustrés.
     #[serde(rename = "7x10")]
     In7x10,
+    /// Poche.
+    #[serde(rename = "11x18cm")]
+    Cm11x18,
+    /// Roman, courant en Allemagne.
+    #[serde(rename = "12x19cm")]
+    Cm12x19,
+    /// Grand format des imprimeurs européens.
+    #[serde(rename = "16x24cm")]
+    Cm16x24,
 }
 
 impl TrimSize {
-    pub const ALL: [TrimSize; 7] = [
+    pub const ALL: [TrimSize; 10] = [
         TrimSize::In5x8,
         TrimSize::In525x8,
         TrimSize::In55x85,
@@ -401,6 +515,9 @@ impl TrimSize {
         TrimSize::Cm13x20,
         TrimSize::A5,
         TrimSize::In7x10,
+        TrimSize::Cm11x18,
+        TrimSize::Cm12x19,
+        TrimSize::Cm16x24,
     ];
 
     /// Largeur et hauteur en millimètres.
@@ -414,6 +531,9 @@ impl TrimSize {
             TrimSize::Cm13x20 => (130.0, 200.0),
             TrimSize::A5 => (148.0, 210.0),
             TrimSize::In7x10 => (7.0 * IN, 10.0 * IN),
+            TrimSize::Cm11x18 => (110.0, 180.0),
+            TrimSize::Cm12x19 => (120.0, 190.0),
+            TrimSize::Cm16x24 => (160.0, 240.0),
         }
     }
 
@@ -426,6 +546,9 @@ impl TrimSize {
             TrimSize::Cm13x20 => "13x20cm",
             TrimSize::A5 => "a5",
             TrimSize::In7x10 => "7x10",
+            TrimSize::Cm11x18 => "11x18cm",
+            TrimSize::Cm12x19 => "12x19cm",
+            TrimSize::Cm16x24 => "16x24cm",
         }
     }
 
@@ -438,6 +561,9 @@ impl TrimSize {
             TrimSize::Cm13x20 => crate::tr_noop!("13 × 20 cm"),
             TrimSize::A5 => crate::tr_noop!("A5 (14,8 × 21 cm)"),
             TrimSize::In7x10 => crate::tr_noop!("7 × 10 po (17,8 × 25,4 cm)"),
+            TrimSize::Cm11x18 => crate::tr_noop!("11 × 18 cm (poche)"),
+            TrimSize::Cm12x19 => crate::tr_noop!("12 × 19 cm"),
+            TrimSize::Cm16x24 => crate::tr_noop!("16 × 24 cm"),
         }
     }
 
@@ -528,6 +654,9 @@ pub enum ChapterKind {
     Acknowledgments,
     AboutAuthor,
     AlsoBy,
+    /// Page qui ouvre un tome dans un coffret (voir [`crate::box_set`]). Elle
+    /// n'est pas proposée dans l'éditeur, ni dans [`ChapterKind::ALL`].
+    Volume,
 }
 
 impl ChapterKind {
@@ -551,7 +680,7 @@ impl ChapterKind {
 
     /// Sections qui peuvent recevoir un numéro (de chapitre ou de partie).
     pub fn can_be_numbered(self) -> bool {
-        matches!(self, ChapterKind::Chapter | ChapterKind::Part)
+        matches!(self, ChapterKind::Chapter | ChapterKind::Part | ChapterKind::Volume)
     }
 
     /// Sections de fin de livre : elles n'appartiennent pas à la dernière partie.
@@ -565,12 +694,17 @@ impl ChapterKind {
 
 /// Numéro de chaque section (`None` si elle n'est pas numérotée). Les parties
 /// ont leur propre numérotation, et celle des chapitres se poursuit d'une
-/// partie à l'autre.
+/// partie à l'autre. Dans un coffret, elles repartent à un à chaque tome.
 pub fn section_numbers(chapters: &[Chapter]) -> Vec<Option<u32>> {
-    let (mut chapter, mut part) = (0, 0);
+    let (mut chapter, mut part, mut volume) = (0, 0, 0);
     chapters
         .iter()
         .map(|ch| {
+            if ch.kind == ChapterKind::Volume {
+                (chapter, part) = (0, 0);
+                volume += 1;
+                return ch.numbered.then_some(volume);
+            }
             if !(ch.numbered && ch.kind.can_be_numbered()) {
                 return None;
             }
@@ -794,6 +928,7 @@ impl Book {
             source: None,
             store_links: Vec::new(),
             large_print: None,
+            box_set: None,
         }
     }
 
@@ -842,6 +977,9 @@ impl Book {
             if let Some(source) = book.source.as_mut() {
                 resolve(&mut source.path);
             }
+            if let Some(set) = book.box_set.as_mut() {
+                set.volumes.iter_mut().chain(set.cover_image.as_mut()).for_each(resolve);
+            }
             book.pictures_mut().for_each(|p| resolve(&mut p.path));
         }
         Ok(book)
@@ -864,6 +1002,9 @@ impl Book {
             }
             if let Some(source) = book.source.as_mut() {
                 relativize(&mut source.path);
+            }
+            if let Some(set) = book.box_set.as_mut() {
+                set.volumes.iter_mut().chain(set.cover_image.as_mut()).for_each(relativize);
             }
             book.pictures_mut().for_each(|p| relativize(&mut p.path));
         }

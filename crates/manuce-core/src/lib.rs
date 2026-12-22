@@ -13,6 +13,7 @@
 //! - [`export`] produit l'EPUB et le PDF selon un [`themes::Theme`] ;
 //! - [`reimport`] intègre une nouvelle version du manuscrit sans perdre les réglages.
 
+pub mod box_set;
 pub mod check;
 pub mod cover;
 pub mod export;
@@ -54,6 +55,8 @@ pub enum Error {
     Picture(String),
     #[error("{}", tr!("extrait : {error}", error = .0))]
     Sample(String),
+    #[error("{}", tr!("coffret : {error}", error = .0))]
+    BoxSet(String),
     #[error("{}", tr!("thème inconnu : {error}", error = .0))]
     UnknownTheme(String),
     #[error("{}", tr!("la mise en page PDF a échoué :\n{error}", error = .0))]

@@ -12,7 +12,7 @@ use manuce_core::images;
 use manuce_core::model::{Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
-use manuce_core::{Book, PrintReport, sample, themes};
+use manuce_core::{Book, PrintReport, box_set, sample, themes};
 use std::sync::Mutex;
 
 use manuce_core::{i18n, tr};
@@ -186,6 +186,27 @@ async fn export_epub(path: String, book: Book, store: Option<Store>) -> Result<(
     blocking(move || {
         std::fs::write(&path, epub::export_epub_for(&book, store)?)?;
         Ok(())
+    })
+    .await
+}
+
+/// Coffret : plusieurs tomes dans un EPUB. Renvoie ce qu'il faut vérifier.
+#[tauri::command]
+async fn export_box_set(path: String, book: Book, store: Option<Store>) -> Result<Vec<String>, String> {
+    blocking(move || {
+        let done = box_set::box_set_book(&book)?;
+        std::fs::write(&path, epub::export_epub_for(&done.book, store)?)?;
+        Ok(done.warnings)
+    })
+    .await
+}
+
+/// Titre et auteur d'un projet, pour la liste des tomes d'un coffret.
+#[tauri::command]
+async fn volume_info(path: String) -> Result<(String, String), String> {
+    blocking(move || {
+        let m = Book::load(&path)?.metadata;
+        Ok((m.title, m.author))
     })
     .await
 }
@@ -409,6 +430,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&item("export-cover", tr!("Exporter la couverture…"), "")?)
         .item(&item("export-sample", tr!("Exporter un extrait gratuit…"), "")?)
         .item(&item("large-print", tr!("Édition en gros caractères…"), "")?)
+        .item(&item("box-set", tr!("Coffret (plusieurs tomes)…"), "")?)
         .item(&item("export-docx", tr!("Exporter pour Word (relecture)…"), "")?)
         .separator()
         .item(&item("check", tr!("Vérifier avant publication"), "CmdOrCtrl+Shift+K")?)
@@ -498,6 +520,8 @@ pub fn run() {
             image_data,
             export_epub,
             export_sample,
+            export_box_set,
+            volume_info,
             export_docx,
             export_pdf,
             preview_print,

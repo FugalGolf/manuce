@@ -289,6 +289,11 @@ dialog.sheet::backdrop { background: rgba(40, 30, 20, 0.25); }
 
 dialog.sheet.narrow { width: min(460px, 92vw); }
 .sheet-actions { margin-top: 14px; }
+.volumes { list-style: none; margin: 4px 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 32vh; overflow-y: auto; }
+#bx-add { margin-bottom: 14px; }
+.volumes li { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px 6px 12px; background: #fff; }
+.volumes li > div { flex: 1; min-width: 0; }
+.volumes li > div > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-gap { margin-top: 12px; }
 #lk-store { flex: 1; }
 .store-links { display: flex; flex-direction: column; gap: 12px; margin: 10px 0; max-height: 56vh; overflow-y: auto; }

@@ -136,12 +136,37 @@ export const PAPER_LABELS: Record<Paper, string> = {
   premium_color: tn("Couleur premium"),
 };
 
+/** Imprimeurs dont Manuce connaît les règles de couverture (voir cover.rs). */
+export type Printer = "kdp" | "ingram_spark" | "other";
+
+/** Épaisseur du dos donnée par l'imprimeur, pour un nombre de pages. */
+export interface PrinterSpine {
+  mm: number;
+  pages?: number;
+}
+
+/** Papier d'un « autre imprimeur ». */
+export interface Stock {
+  gsm: number;
+  bulk: number;
+  bleed_mm: number;
+}
+
+export const PRINTER_LABELS: Record<Printer, string> = {
+  kdp: tn("Amazon KDP"),
+  ingram_spark: tn("IngramSpark"),
+  other: tn("Autre (CoolLibri, BoD, Lulu, imprimeur local…)"),
+};
+
 export interface Cover {
   front_image: string | null;
   paper: Paper;
   back_color: string;
   back_text: string | null;
   spine_text: boolean;
+  printer?: Printer;
+  spine?: PrinterSpine;
+  stock?: Stock;
 }
 
 export interface Book {
@@ -153,6 +178,16 @@ export interface Book {
   source?: Source | null;
   store_links?: StoreLink[];
   large_print?: LargePrint;
+  box_set?: BoxSet;
+}
+
+/** Coffret : plusieurs tomes dans un seul ebook. Un chemin vide désigne ce livre. */
+export interface BoxSet {
+  title: string;
+  volumes: string[];
+  cover_image?: string;
+  isbn?: string;
+  show_covers: boolean;
 }
 
 /** Édition en gros caractères : ce qui la distingue du livre courant. */
@@ -162,6 +197,7 @@ export interface LargePrint {
   isbn?: string;
   /** Bandeau « Gros caractères » sur la couverture. */
   cover_mention: boolean;
+  spine?: PrinterSpine;
 }
 
 export interface CoverLayout {

@@ -233,7 +233,7 @@
 /// Titre de section dans la structure du PDF : un chapitre d'une partie est
 /// au niveau 2, sous le titre de la partie.
 #let section-title(ch, title) = heading(
-  level: if ch.in_part { 2 } else { 1 },
+  level: ch.depth + 1,
   outlined: ch.toc,
   bookmarked: ch.toc,
   title,
@@ -479,6 +479,7 @@
   set heading(numbering: none)
   show heading.where(level: 1): style.heading-show
   show heading.where(level: 2): style.heading-show
+  show heading.where(level: 3): style.heading-show
   // Notes de bas de page : filet court, texte plus petit, sans retrait.
   set footnote.entry(separator: line(length: 22%, stroke: 0.4pt), gap: 0.45em, clearance: 1.1em)
   show footnote.entry: set text(size: if large { 0.88em } else { 0.8em })
@@ -498,7 +499,7 @@
   for ch in data.chapters {
     if ch.kind == "dedication" or ch.kind == "epigraph" {
       ornamental-section(ch, data, style)
-    } else if ch.kind == "part" {
+    } else if ch.kind == "part" or ch.kind == "volume" {
       part-section(ch, data, style)
     } else {
       chapter-section(ch, data, style)

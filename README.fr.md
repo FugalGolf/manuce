@@ -71,13 +71,14 @@ fichiers restent sur votre ordinateur.
   boutique en un seul export.
 - **Édition en gros caractères** : le même texte en 16 points ou plus, avec son
   format, son ISBN et sa couverture, à publier comme un livre à part.
+- **Coffrets** : plusieurs tomes d'une série dans un seul ebook.
 - **Aperçu par appareil** : chaque section comme sur un Kindle, un Kobo, un
   téléphone ou une tablette.
 - **Extrait gratuit** : les premiers chapitres en EPUB ou en PDF, avec un lien
   vers le livre complet, pour votre site ou votre lettre d'information.
 - **Couverture papier** : dos calculé selon le nombre de pages et le papier,
-  fond perdu, zone du code-barres libre ; PDF complet prêt pour KDP, ou gabarit
-  pour un graphiste.
+  fond perdu, zone du code-barres libre ; PDF complet pour KDP, IngramSpark
+  ou un autre imprimeur, ou gabarit pour un graphiste.
 - **Contrôle avant publication** : ISBN faux, métadonnées manquantes, texte
   provisoire (TODO, lorem ipsum), mots répétés, guillemets non refermés,
   sections vides, définition de la couverture, nombre de pages… Un clic mène au
@@ -127,6 +128,7 @@ manuce build livre.manuce --pdf --theme moderne --format 6x9
 manuce build livre.manuce --epub --boutique toutes   # un EPUB par boutique
 manuce extrait livre.manuce --chapitres 3 --lien https://…   # extrait gratuit
 manuce gros-caracteres livre.manuce --couverture   # gros caractères
+manuce coffret tome1.manuce tome2.manuce --titre "L'intégrale"   # coffret
 manuce couverture livre.manuce --image couverture.jpg --papier creme
 manuce couverture livre.manuce --gabarit       # gabarit pour un graphiste
 manuce verifier livre.manuce                   # contrôle avant publication

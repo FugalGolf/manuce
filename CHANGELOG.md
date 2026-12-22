@@ -2,6 +2,25 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **Box sets**: several volumes of a series in a single EPUB. Each volume opens
+  on its own page (with its cover, if you like) and keeps its chapter numbers;
+  the table of contents is nested by volume, and the pages about the author
+  appear once, at the end. In the app: *Layout* tab or *File* menu; command line:
+  `manuce coffret`.
+- **Covers for other printers**: IngramSpark, and any other printer (CoolLibri,
+  BoD, Lulu, a local printer…) with its own bleed. Enter the spine width given by
+  the printer; until then Manuce shows an estimate and says so. It also warns you
+  when the page count has changed since.
+- Trim sizes 11 × 18, 12 × 19 and 16 × 24 cm.
+
+### Changed
+
+- The page limits of Amazon KDP are only checked when the book is printed there.
+
 ## [0.8.0] — 2026-12-22
 
 ### Added

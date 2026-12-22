@@ -40,13 +40,14 @@
 | `export::epub` | Écrit l'EPUB 3 (avec `toc.ncx` pour les vieilles liseuses), générique ou pour une boutique (`export_epub_for`) : `prepare_for` résout alors les liens boutiques. |
 | `export::docx` | Écrit un `.docx` de relecture (styles Titre 1/2, Citation, vraies notes de bas de page, liens), conçu pour revenir : réimporté, il redonne les mêmes sections et les mêmes blocs (test `round_trip`). `adopt_as_manuscript` en fait le manuscrit du livre, pour que le réimport applique les corrections du correcteur. Le texte est exporté tel que tapé, sans typographie automatique. |
 | `export::pdf` | Fournit à Typst un « monde » virtuel (thème, données JSON, polices) et compose le PDF. Ajuste la marge intérieure au nombre de pages. |
-| `cover` | Couverture papier : dimensions (dos selon le nombre de pages et le papier, fond perdu), composition de la couverture complète ou du gabarit par Typst (`themes/cover.typ`). |
+| `cover` | Couverture papier : dimensions selon l'imprimeur (dos calculé chez Amazon, donné par l'imprimeur ou estimé ailleurs ; fond perdu), composition de la couverture complète ou du gabarit par Typst (`themes/cover.typ`). |
 | `images` | Lit la taille et le type des images JPEG et PNG, sans les décoder ; range les images du texte à côté du projet. |
 | `check` | Contrôle avant publication : chaque problème indique sa gravité, sa section, son bloc et son passage (en unités UTF-16, comme l'éditeur), et éventuellement une correction automatique (`apply_fix`). |
 | `i18n` | Langue des messages : `tr!("…")` traduit un texte écrit en français grâce à `i18n/<langue>.json`, catalogue partagé avec l'application (`app/src/i18n.ts`). |
 | `versions` | Versions datées d'un livre : instantanés compressés (`.json.gz`) avec un index, éclaircis avec le temps (10 minutes, puis un par jour, puis un par semaine). L'application les range dans son dossier de données, sous l'identifiant du livre. |
 | `reimport` | Intègre une nouvelle version du manuscrit : retrouve chaque section (titre et début de texte tels qu'importés), garde les réglages faits dans Manuce, refait les coupes et fusions, et produit un rapport avant d'appliquer. |
 | `sample` | L'extrait gratuit : un `Book` réduit aux premiers chapitres, avec une page « À suivre » ; il s'exporte comme n'importe quel livre. Son identifiant est dérivé de celui du livre. |
+| `box_set` | Le coffret : un `Book` qui réunit plusieurs tomes, chacun ouvert par une section `volume`, avec des identifiants et des liens boutique propres à chaque tome. |
 | `large_print` | L'édition en gros caractères : un `Book` dérivé, avec sa taille, son format, son ISBN et son identifiant ; les thèmes l'espacent et l'alignent à gauche (`layout.large_print`). |
 | `themes` | Le registre des thèmes et des polices embarquées (`themes/fonts`, licence OFL). |
 

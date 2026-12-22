@@ -13,11 +13,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::cover::{self, MIN_DPI, SPINE_TEXT_MIN_PAGES};
+use crate::cover::{self, MIN_DPI, spine_text_min_pages};
 use crate::export::prepare::base_layout;
 use crate::images::{file_name, load_image, read_image};
 use crate::import::structure::{clean_inlines, fold};
-use crate::model::{Block, Book, ChapterKind, Inline, Link, Picture, Store};
+use crate::model::{Block, Book, ChapterKind, Inline, Link, Picture, Printer, Store};
 use crate::tr;
 
 /// En dessous, une image imprimée paraît floue (et Amazon KDP le signale).
@@ -643,7 +643,8 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
     if layout {
         match crate::export::pdf::print_report(book) {
             Ok(report) => {
-                if report.pages < 24 {
+                let printer = book.cover.printer;
+                if printer == Printer::Kdp && report.pages < 24 {
                     issues.push(Issue::new(
                         Severity::Warning,
                         "print_too_short",
@@ -653,7 +654,7 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
                         ),
                     ));
                 }
-                if report.pages > 828 {
+                if printer == Printer::Kdp && report.pages > 828 {
                     issues.push(Issue::new(
                         Severity::Error,
                         "print_too_long",
@@ -663,16 +664,19 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
                         ),
                     ));
                 }
-                if book.cover.spine_text && report.pages < SPINE_TEXT_MIN_PAGES {
+                if book.cover.spine_text && report.pages < spine_text_min_pages(printer) {
                     issues.push(Issue::new(
                         Severity::Info,
                         "spine_text_omitted",
                         tr!(
                             "{pages} pages : le titre ne sera pas imprimé sur le dos (il faut au moins {min} pages).",
                             pages = report.pages,
-                            min = SPINE_TEXT_MIN_PAGES
+                            min = spine_text_min_pages(printer)
                         ),
                     ));
+                }
+                if let Some(w) = cover::spine_warning(book, &cover::layout(book, report.pages)) {
+                    issues.push(Issue::new(Severity::Warning, "cover_spine_estimated", w));
                 }
                 for w in &report.layout_warnings {
                     issues.push(Issue::new(Severity::Info, "layout_warning", w.clone()));

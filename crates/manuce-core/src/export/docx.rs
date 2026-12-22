@@ -217,7 +217,7 @@ fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
         ChapterKind::Acknowledgments => ("Remerciements", "Acknowledgments"),
         ChapterKind::AboutAuthor => ("À propos de l'auteur", "About the Author"),
         ChapterKind::AlsoBy => ("Du même auteur", "Also by the Author"),
-        ChapterKind::Chapter | ChapterKind::Part => ("Sans titre", "Untitled"),
+        ChapterKind::Chapter | ChapterKind::Part | ChapterKind::Volume => ("Sans titre", "Untitled"),
     };
     (if fr { f } else { e }).to_string()
 }
