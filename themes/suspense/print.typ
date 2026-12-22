@@ -67,6 +67,7 @@
     sans(0.82em, tracking: 0.12em, upper(if verso { data.meta.author } else { data.meta.title })),
   ),
   folio: (number, section-start, verso) => align(if verso { left } else { right }, sans(1em, number)),
+  edition-align: left,
   title-page: data => {
     set par(justify: false, first-line-indent: 0pt, leading: 0.35em)
     v(18%)

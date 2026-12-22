@@ -69,6 +69,10 @@ fichiers restent sur votre ordinateur.
 - **Liens boutiques** : un même lien « Lisez le tome 2 » pointe vers Amazon
   dans l'EPUB pour Kindle, vers Kobo dans l'EPUB pour Kobo… un EPUB par
   boutique en un seul export.
+- **Édition en gros caractères** : le même texte en 16 points ou plus, avec son
+  format, son ISBN et sa couverture, à publier comme un livre à part.
+- **Aperçu par appareil** : chaque section comme sur un Kindle, un Kobo, un
+  téléphone ou une tablette.
 - **Extrait gratuit** : les premiers chapitres en EPUB ou en PDF, avec un lien
   vers le livre complet, pour votre site ou votre lettre d'information.
 - **Couverture papier** : dos calculé selon le nombre de pages et le papier,
@@ -122,6 +126,7 @@ manuce info livre.manuce                       # structure détectée, nombre de
 manuce build livre.manuce --pdf --theme moderne --format 6x9
 manuce build livre.manuce --epub --boutique toutes   # un EPUB par boutique
 manuce extrait livre.manuce --chapitres 3 --lien https://…   # extrait gratuit
+manuce gros-caracteres livre.manuce --couverture   # gros caractères
 manuce couverture livre.manuce --image couverture.jpg --papier creme
 manuce couverture livre.manuce --gabarit       # gabarit pour un graphiste
 manuce verifier livre.manuce                   # contrôle avant publication

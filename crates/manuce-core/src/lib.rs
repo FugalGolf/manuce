@@ -19,6 +19,7 @@ pub mod export;
 pub mod i18n;
 pub mod images;
 pub mod import;
+pub mod large_print;
 pub mod model;
 pub mod reimport;
 pub mod sample;

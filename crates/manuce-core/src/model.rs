@@ -39,6 +39,35 @@ pub struct Book {
     /// Liens dont l'adresse dépend de la boutique (voir [`StoreLink`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub store_links: Vec<StoreLink>,
+    /// Réglages de l'édition en gros caractères (voir [`crate::large_print`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large_print: Option<LargePrint>,
+}
+
+/// Édition en gros caractères : ce qui la distingue du livre courant.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct LargePrint {
+    /// Taille du texte, en points (16 au moins).
+    pub font_size_pt: f32,
+    pub trim: TrimSize,
+    /// ISBN propre à cette édition.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isbn: Option<String>,
+    /// Bandeau « Gros caractères » en haut de la première de couverture.
+    pub cover_mention: bool,
+}
+
+impl LargePrint {
+    /// Seuil des « gros caractères » pour Amazon KDP.
+    pub const MIN_SIZE_PT: f32 = 16.0;
+    pub const MAX_SIZE_PT: f32 = 24.0;
+}
+
+impl Default for LargePrint {
+    fn default() -> Self {
+        Self { font_size_pt: Self::MIN_SIZE_PT, trim: TrimSize::In6x9, isbn: None, cover_mention: true }
+    }
 }
 
 /// Revendeurs d'ebooks pour lesquels Manuce peut produire un EPUB dédié.
@@ -266,6 +295,9 @@ pub struct Settings {
     pub drop_cap: DropCap,
     /// Ornement des changements de scène.
     pub scene_break: SceneBreakStyle,
+    /// Livre dérivé en gros caractères (jamais enregistré dans un projet).
+    #[serde(skip)]
+    pub large_print: bool,
 }
 
 impl Default for Settings {
@@ -279,6 +311,7 @@ impl Default for Settings {
             pages: GeneratedPages::default(),
             drop_cap: DropCap::default(),
             scene_break: SceneBreakStyle::default(),
+            large_print: false,
         }
     }
 }
@@ -354,11 +387,21 @@ pub enum TrimSize {
     Cm13x20,
     #[serde(rename = "a5")]
     A5,
+    /// Grand format, pour l'édition en gros caractères ou les livres illustrés.
+    #[serde(rename = "7x10")]
+    In7x10,
 }
 
 impl TrimSize {
-    pub const ALL: [TrimSize; 6] =
-        [TrimSize::In5x8, TrimSize::In525x8, TrimSize::In55x85, TrimSize::In6x9, TrimSize::Cm13x20, TrimSize::A5];
+    pub const ALL: [TrimSize; 7] = [
+        TrimSize::In5x8,
+        TrimSize::In525x8,
+        TrimSize::In55x85,
+        TrimSize::In6x9,
+        TrimSize::Cm13x20,
+        TrimSize::A5,
+        TrimSize::In7x10,
+    ];
 
     /// Largeur et hauteur en millimètres.
     pub fn size_mm(self) -> (f32, f32) {
@@ -370,6 +413,7 @@ impl TrimSize {
             TrimSize::In6x9 => (6.0 * IN, 9.0 * IN),
             TrimSize::Cm13x20 => (130.0, 200.0),
             TrimSize::A5 => (148.0, 210.0),
+            TrimSize::In7x10 => (7.0 * IN, 10.0 * IN),
         }
     }
 
@@ -381,6 +425,7 @@ impl TrimSize {
             TrimSize::In6x9 => "6x9",
             TrimSize::Cm13x20 => "13x20cm",
             TrimSize::A5 => "a5",
+            TrimSize::In7x10 => "7x10",
         }
     }
 
@@ -392,6 +437,7 @@ impl TrimSize {
             TrimSize::In6x9 => crate::tr_noop!("6 × 9 po (15,2 × 22,9 cm)"),
             TrimSize::Cm13x20 => crate::tr_noop!("13 × 20 cm"),
             TrimSize::A5 => crate::tr_noop!("A5 (14,8 × 21 cm)"),
+            TrimSize::In7x10 => crate::tr_noop!("7 × 10 po (17,8 × 25,4 cm)"),
         }
     }
 
@@ -747,6 +793,7 @@ impl Book {
             cover: Cover::default(),
             source: None,
             store_links: Vec::new(),
+            large_print: None,
         }
     }
 

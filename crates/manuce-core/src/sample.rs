@@ -61,17 +61,18 @@ fn texts(lang: &str) -> Texts {
     }
 }
 
-/// Un identifiant propre à l'extrait, mais toujours le même pour un livre
-/// donné : une nouvelle version remplace l'ancienne dans les liseuses.
-fn sample_identifier(identifier: &str) -> String {
+/// Un identifiant propre à une édition dérivée (extrait, gros caractères), mais
+/// toujours le même pour un livre donné : une nouvelle version remplace
+/// l'ancienne dans les liseuses.
+pub(crate) fn derived_identifier(identifier: &str, mask: u8, suffix: &str) -> String {
     let uuid = identifier.strip_prefix("urn:uuid:").and_then(|s| uuid::Uuid::parse_str(s).ok());
     match uuid {
         Some(uuid) => {
             let mut bytes = *uuid.as_bytes();
-            bytes[15] ^= 0xFF;
+            bytes[15] ^= mask;
             format!("urn:uuid:{}", uuid::Uuid::from_bytes(bytes))
         }
-        None => format!("{identifier}-extrait"),
+        None => format!("{identifier}-{suffix}"),
     }
 }
 
@@ -137,7 +138,7 @@ pub fn sample_book(book: &Book, chapters: usize, url: Option<&str>) -> Result<Bo
 
     let m = &mut out.metadata;
     m.title = format!("{} ({})", m.title.trim(), t.mention);
-    m.identifier = sample_identifier(&m.identifier);
+    m.identifier = derived_identifier(&m.identifier, 0xFF, "extrait");
     // L'ISBN est celui du livre complet.
     m.isbn_ebook = None;
     m.isbn_print = None;

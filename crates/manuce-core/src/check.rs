@@ -408,6 +408,22 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
         ));
     }
 
+    if let Some(isbn) = book.large_print.as_ref().map(|e| &e.isbn) {
+        if let Some(problem) = isbn.as_deref().filter(|s| !s.trim().is_empty()).and_then(isbn_problem) {
+            let end = if problem.ends_with('?') { "" } else { "." };
+            let message = tr!("ISBN de l'édition en gros caractères invalide : {problem}", problem = problem);
+            issues.push(Issue::new(Severity::Error, "isbn_large_print_invalid", format!("{message}{end}")));
+        } else if let Some(own) = digits(isbn).filter(|d| !d.is_empty())
+            && [&m.isbn_print, &m.isbn_ebook].into_iter().any(|other| digits(other).as_ref() == Some(&own))
+        {
+            issues.push(Issue::new(
+                Severity::Warning,
+                "isbn_shared",
+                tr!("L'édition en gros caractères reprend un ISBN du livre : elle doit avoir le sien."),
+            ));
+        }
+    }
+
     if m.description.as_deref().is_none_or(|d| d.trim().is_empty()) {
         issues.push(Issue::new(
             Severity::Info,

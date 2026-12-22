@@ -88,7 +88,8 @@
   let letter-w = measure(big).width + 0.12 * text.size
   let avail = size.width - letter-w
 
-  let set-par(body) = par(justify: true, first-line-indent: 0pt, body)
+  let justified = not data.layout.large_print
+  let set-par(body) = par(justify: justified, first-line-indent: 0pt, body)
   let fits(k) = measure(block(width: avail, set-par(render-words(words.slice(0, k), style)))).height <= height + 0.5pt
   let n = words.len()
   let k = n
@@ -107,7 +108,7 @@
     box(height: height, big),
     set-par({
       render-words(words.slice(0, k), style)
-      if tail.len() > 0 { linebreak(justify: true) }
+      if tail.len() > 0 { linebreak(justify: justified) }
     }),
   ))
   if tail.len() > 0 {
@@ -325,6 +326,8 @@
   )),
   // Numéro de page.
   folio: (number, section-start, verso) => align(center, text(size: 0.85em, number)),
+  // Côté de la mention « Édition en gros caractères » sur la page de titre.
+  edition-align: center,
   title-page: data => {
     set par(justify: false, first-line-indent: 0pt)
     v(20%)
@@ -365,7 +368,7 @@
 
 #let copyright-page(data) = page({
   set par(justify: false, first-line-indent: 0pt, spacing: 0.55em, leading: 0.5em)
-  set text(size: 0.78em)
+  set text(size: if data.layout.large_print { 0.9em } else { 0.78em })
   v(1fr)
   for l in data.meta.copyright {
     par(l)
@@ -444,6 +447,7 @@
       if start == none or p < start or starts-section(p) or is-plate(p) or p in blank-pages() {
         none
       } else {
+        set text(size: 1.1em) if L.large_print
         (style.running-head)(data, calc.even(p))
       }
     },
@@ -467,15 +471,27 @@
     costs: (widow: 1000%, orphan: 1000%),
   )
   set par(justify: true, leading: style.leading, spacing: style.leading, first-line-indent: style.indent)
+  // Gros caractères : lignes plus espacées, alignées à gauche, mots entiers.
+  let large = L.large_print
+  let leading = style.leading + if large { 0.18em } else { 0em }
+  set text(hyphenate: not large)
+  set par(justify: not large, leading: leading, spacing: leading)
   set heading(numbering: none)
   show heading.where(level: 1): style.heading-show
   show heading.where(level: 2): style.heading-show
   // Notes de bas de page : filet court, texte plus petit, sans retrait.
   set footnote.entry(separator: line(length: 22%, stroke: 0.4pt), gap: 0.45em, clearance: 1.1em)
-  show footnote.entry: set text(size: 0.8em)
+  show footnote.entry: set text(size: if large { 0.88em } else { 0.8em })
   show footnote.entry: set par(first-line-indent: 0pt, leading: 0.5em)
 
-  if data.pages.title_page { page((style.title-page)(data)) }
+  if data.pages.title_page {
+    page({
+      (style.title-page)(data)
+      if data.meta.edition != none {
+        place(bottom + style.edition-align, dy: if data.meta.publisher != none { -2.4em } else { 0em }, emph(data.meta.edition))
+      }
+    })
+  }
   if data.pages.copyright_page { copyright-page(data) }
   for ch in data.lead { ornamental-section(ch, data, style) }
   if data.pages.toc { toc-section(data, style) }

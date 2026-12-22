@@ -2,6 +2,20 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **Large print edition**: the same book for readers with low vision, to be
+  published as a separate edition. Text of 16 points or more, wider line
+  spacing, left-aligned and without hyphenation, with its own trim size, ISBN
+  and cover (adjusted spine, optional “Large Print” banner). In the app: *Layout*
+  tab or *File* menu; command line: `manuce gros-caracteres`.
+- **On-screen preview by device**: the current section page by page on a Kindle,
+  a Kobo, a phone or a tablet, with adjustable text size and gray images on
+  e-ink readers.
+- Trim size 7 × 10 in (17.8 × 25.4 cm).
+
 ## [0.7.0] — 2026-12-22
 
 ### Added

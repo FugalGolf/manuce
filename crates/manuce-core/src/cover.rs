@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use crate::export::pdf::{compile_typst, pdf_bytes, print_report};
 use crate::images::{ImageInfo, load_image};
+use crate::large_print::mentions;
 use crate::model::{Book, Paper, primary_language};
 use crate::typography::{self, THIN_NBSP, TypoOptions};
 use crate::{Error, tr};
@@ -141,6 +142,8 @@ struct CoverData {
     layout: CoverLayout,
     template: bool,
     front: Option<String>,
+    /// Bandeau de la première (« Gros caractères »).
+    mention: Option<&'static str>,
     title: String,
     subtitle: Option<String>,
     author: String,
@@ -271,6 +274,11 @@ fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, Co
         layout,
         template,
         front,
+        mention: book
+            .large_print
+            .as_ref()
+            .filter(|edition| book.settings.large_print && edition.cover_mention)
+            .map(|_| mentions(&m.language).0),
         title: text(&m.title),
         subtitle: m.subtitle.as_deref().filter(|s| !s.trim().is_empty()).map(text),
         author: m.author.trim().to_string(),

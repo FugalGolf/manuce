@@ -82,7 +82,7 @@ d'ouvrir un fichier d'une version de format plus récente que la sienne.
 |---|---|
 | `theme` | `classique`, `moderne`, `aldin`, `conte`, `suspense` |
 | `font` | Police du texte imprimé : `libertinus`, `eb-garamond`, `alegreya`, `spectral`. Absent : celle du thème. |
-| `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5` |
+| `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5`, `7x10` |
 | `font_size_pt` | de 8 à 16 |
 | `typography.smart_quotes` | guillemets et apostrophes courbes, tirets, points de suspension |
 | `typography.french_spacing` | `null` (selon la langue), `true`, `false` |
@@ -100,6 +100,17 @@ Facultative : un projet qui n'en a pas reçoit les valeurs par défaut.
 | `back_color` | Couleur du dos et de la quatrième, `#rrggbb`. Le texte passe en clair ou en foncé selon le contraste. |
 | `back_text` | Texte de la quatrième de couverture. Si `null`, Manuce reprend la description du livre. Un paragraphe par ligne. |
 | `spine_text` | Titre et auteur sur le dos. Ignoré sous 80 pages, comme l'exige Amazon. |
+
+## Édition en gros caractères (`large_print`, facultatif)
+
+```json
+"large_print": { "font_size_pt": 18, "trim": "6x9", "isbn": "978-…", "cover_mention": true }
+```
+
+Réglages de l'édition pour lecteurs malvoyants, dérivée du livre à l'export :
+taille du texte (de 16 à 24 points), format (voir `trim`), ISBN propre à cette
+édition, et bandeau « Gros caractères » sur la couverture. Tout le reste vient
+du livre.
 
 ## Chemins de fichiers
 

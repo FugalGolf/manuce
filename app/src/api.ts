@@ -32,17 +32,18 @@ export const api = {
   /** Extrait gratuit (EPUB ou PDF selon l'extension du fichier). */
   exportSample: (path: string, book: Book, chapters: number, url: string | null) =>
     invoke<void>("export_sample", { path, book, chapters, url }),
-  exportPdf: (path: string, book: Book) => invoke<PrintReport>("export_pdf", { path, book }),
+  /** `large` : l'édition en gros caractères (aussi pour l'aperçu et la couverture). */
+  exportPdf: (path: string, book: Book, large = false) => invoke<PrintReport>("export_pdf", { path, book, large }),
   /** Avec `adopt`, renvoie le livre dont ce fichier est devenu le manuscrit. */
   exportDocx: (path: string, book: Book, adopt: boolean) =>
     invoke<Book | null>("export_docx", { path, book, adopt }),
-  previewPrint: (book: Book, first: number, count: number) =>
-    invoke<{ pages: string[]; report: PrintReport }>("preview_print", { book, first, count }),
+  previewPrint: (book: Book, first: number, count: number, large = false) =>
+    invoke<{ pages: string[]; report: PrintReport }>("preview_print", { book, first, count, large }),
   previewEbook: (book: Book, index: number) => invoke<string>("preview_ebook", { book, index }),
   previewCover: (book: Book, template: boolean) =>
     invoke<{ svg: string; report: CoverReport }>("preview_cover", { book, template }),
-  exportCover: (path: string, book: Book, template: boolean) =>
-    invoke<CoverReport>("export_cover", { path, book, template }),
+  exportCover: (path: string, book: Book, template: boolean, large = false) =>
+    invoke<CoverReport>("export_cover", { path, book, template, large }),
   checkBook: (book: Book, layout: boolean) => invoke<Issue[]>("check_book", { book, layout }),
   fixBook: (book: Book, fix: string) => invoke<Book>("fix_book", { book, fix }),
   /** Enregistre dans le projet (ou une copie de secours s'il n'a pas encore de fichier). */

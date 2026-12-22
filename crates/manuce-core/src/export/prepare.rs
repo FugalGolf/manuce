@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::Error;
 use crate::images::{ImageInfo, read_image};
+use crate::large_print::mentions;
 use crate::model::{
     Block, Book, ChapterKind, Inline, Link, SceneBreakStyle, Store, primary_language, region, section_numbers,
 };
@@ -89,6 +90,8 @@ pub struct RenderMeta {
     pub isbn: Option<String>,
     pub identifier: String,
     pub description: Option<String>,
+    /// « Édition en gros caractères », s'il y a lieu.
+    pub edition: Option<String>,
     /// Lignes de la page de copyright.
     pub copyright: Vec<String>,
 }
@@ -116,6 +119,8 @@ pub struct Layout {
     pub top_mm: f32,
     pub bottom_mm: f32,
     pub font_size_pt: f32,
+    /// Texte plus espacé, aligné à gauche et sans césure.
+    pub large_print: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -378,9 +383,15 @@ pub fn base_layout(book: &Book) -> Layout {
         height_mm: h,
         inner_mm: inner,
         outer_mm: outer,
-        top_mm: top,
+        // Lignes plus hautes : l'en-tête garde ses distances.
+        top_mm: if book.settings.large_print { top + 4.0 } else { top },
         bottom_mm: bottom,
-        font_size_pt: book.settings.font_size_pt.clamp(8.0, 16.0),
+        font_size_pt: if book.settings.large_print {
+            book.settings.font_size_pt
+        } else {
+            book.settings.font_size_pt.clamp(8.0, 16.0)
+        },
+        large_print: book.settings.large_print,
     }
 }
 
@@ -422,6 +433,9 @@ fn add_lead(inlines: &mut Vec<Inline>) {
 fn copyright_lines(book: &Book, target: Target, labels: &Labels, year: i32, typo: &TypoOptions) -> Vec<String> {
     let m = &book.metadata;
     let mut lines = Vec::new();
+    if book.settings.large_print {
+        lines.push(mentions(&m.language).1.to_string());
+    }
     if let Some(notice) = m.copyright_notice.as_deref().filter(|n| !n.trim().is_empty()) {
         lines.extend(notice.lines().map(|l| typography::apply_str(l.trim(), typo)));
     } else {
@@ -613,6 +627,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             .filter(|s| !s.trim().is_empty()),
             identifier: m.identifier.clone(),
             description: opt(&m.description),
+            edition: book.settings.large_print.then(|| mentions(&m.language).1.to_string()),
             copyright: copyright_lines(book, target, &labels, year, &typo),
         },
         layout: base_layout(book),

@@ -7,6 +7,7 @@
 //! manuce info manuscrit.manuce
 //! manuce reimport manuscrit.manuce           # après avoir modifié le .docx
 //! manuce extrait manuscrit.manuce --chapitres 3 --lien https://…   # extrait gratuit
+//! manuce gros-caracteres manuscrit.manuce --couverture   # édition pour malvoyants
 //! manuce word manuscrit.manuce --reference    # .docx pour le correcteur, à réimporter ensuite
 //! ```
 
@@ -15,7 +16,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use manuce_core::check::Severity;
-use manuce_core::model::{ChapterKind, Paper, Store, TrimSize, section_numbers};
+use manuce_core::model::{ChapterKind, LargePrint, Paper, Store, TrimSize, section_numbers};
 use manuce_core::{Book, themes};
 
 #[derive(Parser)]
@@ -52,7 +53,7 @@ enum Command {
         /// Police du texte : libertinus, eb-garamond, alegreya, spectral (par défaut : celle du thème)
         #[arg(long)]
         police: Option<String>,
-        /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 13x20cm, a5
+        /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 13x20cm, a5, 7x10
         #[arg(long)]
         format: Option<String>,
         /// Taille du texte en points
@@ -85,6 +86,25 @@ enum Command {
         /// Fichier à créer (par défaut : <entrée>-extrait.epub ou .pdf)
         #[arg(short, long)]
         output: Option<PathBuf>,
+    },
+    /// Produit l'édition en gros caractères (PDF), à publier comme un livre à part
+    GrosCaracteres {
+        entree: PathBuf,
+        /// Taille du texte en points, de 16 à 24
+        #[arg(long)]
+        taille: Option<f32>,
+        /// Format d'impression : 6x9, 7x10, a5…
+        #[arg(long)]
+        format: Option<String>,
+        /// ISBN de cette édition
+        #[arg(long)]
+        isbn: Option<String>,
+        /// Produire aussi la couverture
+        #[arg(long)]
+        couverture: bool,
+        /// Dossier de sortie (par défaut : celui du fichier d'entrée)
+        #[arg(short = 'o', long)]
+        out_dir: Option<PathBuf>,
     },
     /// Exporte le texte en document Word (.docx) pour un correcteur ou un éditeur
     Word {
@@ -151,6 +171,13 @@ fn load(path: &Path) -> Result<Book> {
     let is_project = path.extension().is_some_and(|e| e == "manuce" || e == "recto" || e == "json");
     let book = if is_project { Book::load(path) } else { manuce_core::import_file(path) };
     book.with_context(|| format!("impossible d'ouvrir {}", path.display()))
+}
+
+fn parse_trim(id: &str) -> Result<TrimSize> {
+    TrimSize::from_id(id).with_context(|| {
+        let ids: Vec<_> = TrimSize::ALL.iter().map(|t| t.id()).collect();
+        format!("format inconnu « {id} » (formats : {})", ids.join(", "))
+    })
 }
 
 fn kind_label(kind: ChapterKind) -> &'static str {
@@ -272,6 +299,44 @@ fn main() -> Result<()> {
             std::fs::write(&out, bytes)?;
             println!("Extrait : {}", out.display());
         }
+        Command::GrosCaracteres { entree, taille, format, isbn, couverture, out_dir } => {
+            let mut book = load(&entree)?;
+            let edition = book.large_print.get_or_insert_default();
+            if let Some(t) = taille {
+                if !(LargePrint::MIN_SIZE_PT..=LargePrint::MAX_SIZE_PT).contains(&t) {
+                    bail!("--taille : de {} à {} points", LargePrint::MIN_SIZE_PT, LargePrint::MAX_SIZE_PT);
+                }
+                edition.font_size_pt = t;
+            }
+            if let Some(f) = format {
+                edition.trim = parse_trim(&f)?;
+            }
+            if isbn.is_some() {
+                edition.isbn = isbn;
+            }
+            let large = manuce_core::large_print::large_print_book(&book);
+            let stem = entree.file_stem().and_then(|s| s.to_str()).unwrap_or("livre");
+            let dir = out_dir.unwrap_or_else(|| entree.parent().map(Path::to_path_buf).unwrap_or_default());
+            if !dir.as_os_str().is_empty() {
+                std::fs::create_dir_all(&dir)?;
+            }
+            let path = dir.join(format!("{stem}-gros-caracteres.pdf"));
+            let out = manuce_core::export_pdf(&large)?;
+            std::fs::write(&path, &out.pdf)?;
+            println!("PDF : {} ({} pages, {} pt)", path.display(), out.report.pages, large.settings.font_size_pt);
+            for w in &out.report.warnings {
+                println!("  ⚠ {w}");
+            }
+            if couverture {
+                let path = dir.join(format!("{stem}-gros-caracteres-couverture.pdf"));
+                let (pdf, report) = manuce_core::cover::export_cover_pdf(&large, false)?;
+                std::fs::write(&path, pdf)?;
+                println!("Couverture : {}\n{}", path.display(), report.summary);
+                for w in &report.warnings {
+                    println!("  ⚠ {w}");
+                }
+            }
+        }
         Command::Word { projet, output, reference } => {
             let mut book = load(&projet)?;
             let path = output.unwrap_or_else(|| {
@@ -353,10 +418,7 @@ fn main() -> Result<()> {
                 book.settings.font = Some(font.id.into());
             }
             if let Some(f) = format {
-                book.settings.trim = TrimSize::from_id(&f).with_context(|| {
-                    let ids: Vec<_> = TrimSize::ALL.iter().map(|t| t.id()).collect();
-                    format!("format inconnu « {f} » (formats : {})", ids.join(", "))
-                })?;
+                book.settings.trim = parse_trim(&f)?;
             }
             if let Some(s) = taille {
                 book.settings.font_size_pt = s;

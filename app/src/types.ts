@@ -152,6 +152,16 @@ export interface Book {
   cover?: Cover;
   source?: Source | null;
   store_links?: StoreLink[];
+  large_print?: LargePrint;
+}
+
+/** Édition en gros caractères : ce qui la distingue du livre courant. */
+export interface LargePrint {
+  font_size_pt: number;
+  trim: string;
+  isbn?: string;
+  /** Bandeau « Gros caractères » sur la couverture. */
+  cover_mention: boolean;
 }
 
 export interface CoverLayout {

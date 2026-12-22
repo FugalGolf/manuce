@@ -48,10 +48,11 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 
 ## 0.4 — confort et diffusion
 
-- [ ] Aperçu côte à côte : liseuse (Kindle, Kobo, téléphone) et imprimé
+- [x] Aperçu par appareil (Kindle, Kobo, téléphone, tablette)
+- [ ] Aperçu côte à côte : écran et imprimé
 - [x] Extrait gratuit (premiers chapitres, avec une page « À suivre »)
 - [ ] Coffrets (plusieurs livres en un)
-- [ ] Gros caractères (édition « large print »)
+- [x] Gros caractères (édition « large print »)
 - [x] Interface en anglais (catalogue partagé `i18n/*.json`)
 - [ ] Autres langues d'interface (contributions bienvenues)
 - [x] Installateurs pour macOS (Apple Silicon et Intel), Windows et Linux, construits automatiquement à chaque version (0.5)

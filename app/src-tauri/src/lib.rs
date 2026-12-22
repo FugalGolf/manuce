@@ -81,6 +81,11 @@ where
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
+/// Le livre courant, ou son édition en gros caractères.
+fn edition(book: Book, large: bool) -> Book {
+    if large { manuce_core::large_print::large_print_book(&book) } else { book }
+}
+
 #[tauri::command]
 fn catalog() -> Catalog {
     Catalog {
@@ -214,9 +219,9 @@ async fn export_docx(path: String, book: Book, adopt: bool) -> Result<Option<Boo
 }
 
 #[tauri::command]
-async fn export_pdf(path: String, book: Book) -> Result<PrintReport, String> {
+async fn export_pdf(path: String, book: Book, large: bool) -> Result<PrintReport, String> {
     blocking(move || {
-        let out = pdf::export_pdf(&book)?;
+        let out = pdf::export_pdf(&edition(book, large))?;
         std::fs::write(&path, &out.pdf)?;
         Ok(out.report)
     })
@@ -224,9 +229,9 @@ async fn export_pdf(path: String, book: Book) -> Result<PrintReport, String> {
 }
 
 #[tauri::command]
-async fn preview_print(book: Book, first: usize, count: usize) -> Result<Preview, String> {
+async fn preview_print(book: Book, first: usize, count: usize, large: bool) -> Result<Preview, String> {
     blocking(move || {
-        let (pages, report) = pdf::preview_svg(&book, first, count)?;
+        let (pages, report) = pdf::preview_svg(&edition(book, large), first, count)?;
         Ok(Preview { pages, report })
     })
     .await
@@ -247,9 +252,9 @@ async fn preview_cover(book: Book, template: bool) -> Result<CoverPreview, Strin
 }
 
 #[tauri::command]
-async fn export_cover(path: String, book: Book, template: bool) -> Result<CoverReport, String> {
+async fn export_cover(path: String, book: Book, template: bool, large: bool) -> Result<CoverReport, String> {
     blocking(move || {
-        let (pdf, report) = cover::export_cover_pdf(&book, template)?;
+        let (pdf, report) = cover::export_cover_pdf(&edition(book, large), template)?;
         std::fs::write(&path, pdf)?;
         Ok(report)
     })
@@ -403,6 +408,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&item("export-pdf", tr!("Exporter le PDF…"), "CmdOrCtrl+Shift+E")?)
         .item(&item("export-cover", tr!("Exporter la couverture…"), "")?)
         .item(&item("export-sample", tr!("Exporter un extrait gratuit…"), "")?)
+        .item(&item("large-print", tr!("Édition en gros caractères…"), "")?)
         .item(&item("export-docx", tr!("Exporter pour Word (relecture)…"), "")?)
         .separator()
         .item(&item("check", tr!("Vérifier avant publication"), "CmdOrCtrl+Shift+K")?)

@@ -200,6 +200,11 @@
             <label class="check"><input data-page="toc_print" type="checkbox" /> Table des matières (papier)</label>
             <label class="check"><input data-page="credit" type="checkbox" /> Mention « réalisé avec Manuce »</label>
           </fieldset>
+          <fieldset>
+            <legend>Gros caractères</legend>
+            <p class="muted small">Une édition à part pour les lecteurs malvoyants, à partir du même texte.</p>
+            <button id="btn-large">Édition en gros caractères…</button>
+          </fieldset>
         </div>
 
         <div class="tab" id="tab-cover" hidden>
@@ -252,7 +257,8 @@
         <div class="tab" id="tab-preview" hidden>
           <div class="segmented">
             <button id="pv-print" class="active">Imprimé</button>
-            <button id="pv-ebook">Liseuse</button>
+            <button id="pv-large">Gros caractères</button>
+            <button id="pv-ebook">Écrans</button>
           </div>
           <div id="pv-print-pane">
             <div class="pv-nav">
@@ -265,7 +271,23 @@
             <div id="pv-pages" class="spreads"></div>
           </div>
           <div id="pv-ebook-pane" hidden>
-            <iframe id="pv-frame" title="Aperçu liseuse" sandbox=""></iframe>
+            <div class="pv-nav">
+              <select id="pv-device" aria-label="Appareil"></select>
+              <button id="pv-smaller" title="Texte plus petit">A−</button>
+              <button id="pv-bigger" title="Texte plus grand">A+</button>
+              <span class="spacer"></span>
+              <button id="pv-page-prev" title="Page précédente">←</button>
+              <span id="pv-page" class="muted"></span>
+              <button id="pv-page-next" title="Page suivante">→</button>
+            </div>
+            <div class="pv-stage">
+              <div id="pv-screen">
+                <iframe id="pv-frame" title="Aperçu à l’écran" sandbox="allow-same-origin"></iframe>
+                <div id="pv-turn"></div>
+              </div>
+            </div>
+            <p class="muted small">La section choisie à gauche, comme à l’écran. C’est une approximation : le lecteur
+              choisit sa police et sa taille de texte. Sur une liseuse à encre électronique, les images sont en gris.</p>
           </div>
         </div>
       </aside>
@@ -375,6 +397,27 @@
         <span class="spacer"></span>
         <button id="sa-cancel">Annuler</button>
         <button id="sa-ok" class="primary">Enregistrer sous…</button>
+      </div>
+    </dialog>
+
+    <dialog id="large-dialog" class="sheet narrow" aria-labelledby="lp-title">
+      <header class="sheet-head">
+        <h2 id="lp-title">Gros caractères</h2>
+        <button id="lp-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">Une édition pour les lecteurs malvoyants : texte d’au moins 16 points, plus espacé, aligné
+        à gauche et sans mots coupés. Le livre courant ne change pas.</p>
+      <label>Taille du texte <select id="lp-size"></select></label>
+      <label>Format imprimé <select id="lp-trim"></select></label>
+      <label>ISBN de cette édition <input id="lp-isbn" type="text" placeholder="Différent de celui du livre courant" /></label>
+      <label class="check"><input id="lp-mention" type="checkbox" /> Bandeau « Gros caractères » sur la couverture</label>
+      <p class="muted small">Sur Amazon KDP, publiez-la comme un livre à part et cochez « Gros caractères » dans les
+        informations du livre. La couverture suit la nouvelle épaisseur du dos.</p>
+      <div class="row tight sheet-actions">
+        <button id="lp-preview">Aperçu</button>
+        <span class="spacer"></span>
+        <button id="lp-cover">Exporter la couverture</button>
+        <button id="lp-pdf" class="primary">Exporter le PDF</button>
       </div>
     </dialog>
 

@@ -14,6 +14,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
+import { DEVICES, DevicePreview } from "./devices";
 import { ChapterEditor, type CommandName, activeState, loadPicture } from "./editor";
 import { History, type Snapshot } from "./history";
 import { type Lang, getLang, initialLang, locale, num, setLang, t, tn, translatePage } from "./i18n";
@@ -30,6 +31,7 @@ import {
   type Cover,
   type Issue,
   type Paper,
+  type LargePrint,
   type Picture,
   type ReimportReport,
   type SceneBreakStyle,
@@ -42,6 +44,7 @@ import {
 } from "./types";
 
 const PREVIEW_PAGES = 8;
+type PreviewMode = "print" | "large" | "ebook";
 
 const state = {
   book: null as Book | null,
@@ -49,7 +52,9 @@ const state = {
   selected: 0,
   dirty: false,
   catalog: null as Catalog | null,
-  previewMode: "print" as "print" | "ebook",
+  previewMode: "print" as PreviewMode,
+  /** Section montrée par l'aperçu à l'écran. */
+  previewChapter: "",
   previewFirst: 0,
   previewTimer: 0,
   listTimer: 0,
@@ -243,6 +248,7 @@ function loadBook(book: Book, projectPath: string | null) {
   state.selected = 0;
   state.dirty = projectPath === null;
   state.previewFirst = 0;
+  state.previewChapter = "";
   history.clear();
   for (const id of ["sidebar", "editor", "inspector"]) $(id).hidden = false;
   $("empty").hidden = true;
@@ -388,6 +394,15 @@ function showTab(tab: Tab) {
   schedulePreview(0);
 }
 
+function setPreviewMode(mode: PreviewMode) {
+  if (mode !== state.previewMode) state.previewFirst = 0;
+  state.previewMode = mode;
+  for (const m of ["print", "large", "ebook"]) $(`pv-${m}`).classList.toggle("active", m === mode);
+  $("pv-print-pane").hidden = mode === "ebook";
+  $("pv-ebook-pane").hidden = mode !== "ebook";
+  schedulePreview(0);
+}
+
 /** Les aperçus (pages, couverture) se recomposent peu après chaque modification. */
 function schedulePreview(delay = 700) {
   window.clearTimeout(state.previewTimer);
@@ -396,18 +411,24 @@ function schedulePreview(delay = 700) {
   state.previewTimer = window.setTimeout(tab === "cover" ? refreshCover : refreshPreview, delay);
 }
 
+let devicePreview: DevicePreview | null = null;
+
 async function refreshPreview(): Promise<void> {
   const book = state.book;
   if (!book) return;
   try {
     if (state.previewMode === "ebook") {
-      // Un clic sur un lien de l'aperçu ne doit rien ouvrir (fenêtre bloquée par le bac à sable).
+      const { id } = current();
       const html = await api.previewEbook(book, state.selected);
-      ($("pv-frame") as HTMLIFrameElement).srcdoc = html.replace(/<head>/i, '<head><base target="_blank"/>');
+      if (state.previewMode !== "ebook" || current().id !== id) return;
+      devicePreview?.show(html, state.previewChapter !== id);
+      state.previewChapter = id;
       return;
     }
     setStatus(t("Mise en page de l’aperçu…"));
-    const { pages, report } = await api.previewPrint(book, state.previewFirst, PREVIEW_PAGES);
+    const mode = state.previewMode;
+    const { pages, report } = await api.previewPrint(book, state.previewFirst, PREVIEW_PAGES, mode === "large");
+    if (state.previewMode !== mode) return; // l'autre aperçu a été demandé entre-temps
     if (pages.length === 0 && state.previewFirst > 0) {
       state.previewFirst = Math.max(0, Math.floor((report.pages - 1) / PREVIEW_PAGES) * PREVIEW_PAGES);
       return refreshPreview();
@@ -1546,6 +1567,57 @@ async function exportFile(kind: "epub" | "pdf") {
   }
 }
 
+// --- Édition en gros caractères ---------------------------------------------------------
+
+const DEFAULT_LARGE: LargePrint = { font_size_pt: 16, trim: "6x9", cover_mention: true };
+
+function openLargeDialog() {
+  if (!state.book) return;
+  const large = state.book.large_print ?? DEFAULT_LARGE;
+  ($("lp-size") as HTMLSelectElement).value = String(large.font_size_pt);
+  ($("lp-trim") as HTMLSelectElement).value = large.trim;
+  ($("lp-isbn") as HTMLInputElement).value = large.isbn ?? "";
+  ($("lp-mention") as HTMLInputElement).checked = large.cover_mention;
+  ($("large-dialog") as HTMLDialogElement).showModal();
+}
+
+/** Garde les réglages dans le projet, s'ils ont changé. */
+function applyLargeDialog() {
+  const book = state.book!;
+  const old = book.large_print ?? DEFAULT_LARGE;
+  const next: LargePrint = {
+    // Une taille réglée hors de l'application (ligne de commande) n'est pas dans la liste.
+    font_size_pt: Number(($("lp-size") as HTMLSelectElement).value) || old.font_size_pt,
+    trim: ($("lp-trim") as HTMLSelectElement).value || old.trim,
+    cover_mention: ($("lp-mention") as HTMLInputElement).checked,
+  };
+  const isbn = ($("lp-isbn") as HTMLInputElement).value.trim();
+  if (isbn) next.isbn = isbn;
+  const same = (Object.keys({ ...old, ...next }) as (keyof LargePrint)[]).every((k) => old[k] === next[k]);
+  if (!same) change(null, () => (book.large_print = next));
+}
+
+async function exportLarge(kind: "pdf" | "cover") {
+  applyLargeDialog();
+  const book = state.book!;
+  const suffix = kind === "pdf" ? t("gros caractères") : t("gros caractères, couverture");
+  const path = await save({
+    defaultPath: withExtension(state.projectPath, book.metadata.title, "pdf").replace(/\.pdf$/, ` (${suffix}).pdf`),
+    filters: [{ name: "PDF", extensions: ["pdf"] }],
+  });
+  if (!path) return;
+  try {
+    setStatus(t("Mise en page du PDF…"));
+    const report =
+      kind === "pdf" ? await api.exportPdf(path, book, true) : await api.exportCover(path, book, false, true);
+    const pages = "layout" in report ? report.layout.pages : report.pages;
+    setStatus(t("PDF créé : {name} ({pages} pages)", { name: baseName(path), pages }));
+    if (report.warnings.length) await message(report.warnings.join("\n\n"), { title: t("Points à vérifier") });
+  } catch (e) {
+    await showError(e);
+  }
+}
+
 /** Chapitres qui ont du texte, prologue compris (comme `chapter_count` dans sample.rs). */
 function sampleChapterCount(book: Book): number {
   return book.chapters.filter((c) => c.kind === "chapter" && wordCount(c.blocks) > 0).length;
@@ -1908,6 +1980,8 @@ function runAction(id: string) {
     case "export-docx":
       if (!state.book) return;
       return void ($("word-dialog") as HTMLDialogElement).showModal();
+    case "large-print":
+      return openLargeDialog();
     case "export-sample":
       return void openSampleDialog();
     case "save":
@@ -1970,11 +2044,14 @@ function fillSelects() {
     if (value) select.value = value;
   };
   fill("ch-kind", Object.entries(KIND_LABELS).map(([k, v]) => [k, t(v)]));
+  fill("pv-device", DEVICES.map((d) => [d.id, t(d.label)]));
+  fill("lp-size", [16, 18, 20, 22, 24].map((n) => [String(n), `${n} points`]));
   fill("cv-paper", Object.entries(PAPER_LABELS).map(([k, v]) => [k, t(v)]));
   if (state.catalog) {
     fill("set-theme", state.catalog.themes.map((th) => [th.id, th.name]));
     fill("set-font", [["", t("Celle du thème")], ...state.catalog.fonts.map((f): [string, string] => [f.id, f.name])]);
     fill("set-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
+    fill("lp-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
   }
 }
 
@@ -2292,16 +2369,35 @@ function wire() {
   });
 
   // Aperçu.
-  const setMode = (mode: "print" | "ebook") => {
-    state.previewMode = mode;
-    $("pv-print").classList.toggle("active", mode === "print");
-    $("pv-ebook").classList.toggle("active", mode === "ebook");
-    $("pv-print-pane").hidden = mode !== "print";
-    $("pv-ebook-pane").hidden = mode !== "ebook";
-    schedulePreview(0);
+  for (const mode of ["print", "large", "ebook"] as const) $(`pv-${mode}`).onclick = () => setPreviewMode(mode);
+  const screens = new DevicePreview($("pv-screen"), $("pv-frame") as HTMLIFrameElement, (page, pages) => {
+    $("pv-page").textContent = t("{page} sur {pages}", { page, pages });
+    ($("pv-page-prev") as HTMLButtonElement).disabled = page <= 1;
+    ($("pv-page-next") as HTMLButtonElement).disabled = page >= pages;
+    ($("pv-smaller") as HTMLButtonElement).disabled = !screens.canShrink;
+    ($("pv-bigger") as HTMLButtonElement).disabled = !screens.canGrow;
+  });
+  devicePreview = screens;
+  $("pv-device").addEventListener("change", (e) => screens.setDevice((e.target as HTMLSelectElement).value));
+  $("pv-smaller").onclick = () => screens.resizeText(-1);
+  $("pv-bigger").onclick = () => screens.resizeText(1);
+  $("pv-page-prev").onclick = () => screens.turn(-1);
+  $("pv-page-next").onclick = () => screens.turn(1);
+  // Comme sur une liseuse : toucher le bord gauche revient en arrière, le reste avance.
+  $("pv-turn").onclick = (e) => screens.turn(e.offsetX < $("pv-turn").clientWidth / 3 ? -1 : 1);
+
+  // Édition en gros caractères.
+  $("btn-large").onclick = openLargeDialog;
+  $("lp-close").onclick = () => ($("large-dialog") as HTMLDialogElement).close();
+  for (const id of ["lp-size", "lp-trim", "lp-isbn", "lp-mention"]) $(id).addEventListener("change", applyLargeDialog);
+  $("lp-preview").onclick = () => {
+    applyLargeDialog();
+    ($("large-dialog") as HTMLDialogElement).close();
+    setPreviewMode("large");
+    showTab("preview");
   };
-  $("pv-print").onclick = () => setMode("print");
-  $("pv-ebook").onclick = () => setMode("ebook");
+  $("lp-pdf").onclick = () => void exportLarge("pdf");
+  $("lp-cover").onclick = () => void exportLarge("cover");
   $("pv-refresh").onclick = () => schedulePreview(0);
   $("pv-prev").onclick = () => {
     state.previewFirst = Math.max(0, state.previewFirst - PREVIEW_PAGES);

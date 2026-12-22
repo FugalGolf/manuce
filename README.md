@@ -65,6 +65,10 @@ print cover with the right spine width. Your files stay on your computer.
   EPUB, to Kobo in the Kobo EPUB… one EPUB per store in a single export.
 - **Free sample**: the first chapters as an EPUB or a PDF, with a link to the
   full book, for your website or newsletter.
+- **Large print edition**: the same text in 16 points or more, with its own trim
+  size, ISBN and cover, to publish as a separate book.
+- **Preview by device**: see each section as on a Kindle, a Kobo, a phone or a
+  tablet.
 - **Print cover**: spine width from page count and paper, bleed, free barcode
   area; full cover PDF ready for KDP, or a template for your designer.
 - **Pre-publication check**: wrong ISBN, missing metadata, placeholder text
@@ -110,6 +114,7 @@ manuce info book.manuce                         # detected structure, word count
 manuce build book.manuce --pdf --theme moderne --format 6x9
 manuce build book.manuce --epub --boutique toutes   # one EPUB per store
 manuce extrait book.manuce --chapitres 3 --lien https://…   # free sample
+manuce gros-caracteres book.manuce --couverture   # large print edition
 manuce couverture book.manuce --image cover.jpg --papier creme
 manuce verifier book.manuce                     # pre-publication check
 manuce word book.manuce --reference             # .docx for the proofreader

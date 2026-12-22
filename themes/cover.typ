@@ -154,6 +154,17 @@
     }))
   }
 
+  // Bandeau « Gros caractères » : l'acheteur doit le voir sur la vignette.
+  if d.mention != none {
+    place(top + left, dx: mm(front-x), box(
+      width: mm(front-w),
+      height: mm(b + 13),
+      fill: rgb(d.back_color),
+      inset: (top: mm(b), right: mm(b)),
+      align(center + horizon, text(size: 15pt, tracking: 0.14em, hyphenate: false, upper(d.mention))),
+    ))
+  }
+
   // Quatrième de couverture : le texte reste au-dessus de la zone du code-barres.
   let m = d.back_margin_mm
   let bc = d.barcode
