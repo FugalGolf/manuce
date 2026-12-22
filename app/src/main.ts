@@ -305,11 +305,53 @@ function loadBook(book: Book, projectPath: string | null) {
 
 // --- Rendu -----------------------------------------------------------------------
 
+/** Les parties et les chapitres ont chacun leur numérotation (voir `section_numbers` dans model.rs). */
+function sectionNumber(index: number): number {
+  const chapters = state.book!.chapters;
+  return chapters.slice(0, index + 1).filter((c) => c.kind === chapters[index].kind && c.numbered).length;
+}
+
+function isNumbered(ch: Chapter): boolean {
+  return ch.numbered && (ch.kind === "chapter" || ch.kind === "part");
+}
+
+/** Au-dessus du titre, le numéro que Manuce écrit dans le livre : inutile de le taper. */
+async function renderNumber() {
+  const ch = current();
+  const line = $("ch-number");
+  const numbered = isNumbered(ch);
+  ($("ch-title") as HTMLTextAreaElement).placeholder = !numbered
+    ? t("Ajouter un titre")
+    : ch.kind === "part"
+      ? t("Titre de la partie (facultatif)")
+      : t("Titre du chapitre (facultatif)");
+  line.hidden = !numbered;
+  if (!numbered) return;
+  line.title = t("Écrit par Manuce d’après la place de la section. Décochez « Numéroté » pour l’enlever.");
+  const key = `${ch.kind} ${sectionNumber(state.selected)} ${state.book!.metadata.language}`;
+  if (line.dataset.key === key) return;
+  line.dataset.key = key;
+  const { label } = await api.sectionNumber(ch.kind, sectionNumber(state.selected), state.book!.metadata.language, null);
+  if (line.dataset.key === key) line.textContent = label;
+}
+
+/** Un « Chapitre 2 » tapé dans le titre serait imprimé deux fois : on le retire, en l'expliquant. */
+async function dropRepeatedNumber() {
+  const ch = current();
+  if (!ch?.title || !isNumbered(ch)) return;
+  const { label, repeated, rest } = await api.sectionNumber(ch.kind, sectionNumber(state.selected), state.book!.metadata.language, ch.title);
+  const index = state.book?.chapters.findIndex((c) => c.id === ch.id) ?? -1;
+  if (!repeated || index < 0 || state.book!.chapters[index].title !== ch.title) return;
+  change(null, () => updateChapter(index, { title: rest }));
+  renderList();
+  if (index === state.selected) renderChapterProps();
+  setStatus(t("Manuce écrit déjà « {label} » au-dessus du titre : le numéro tapé a été retiré. Pour l’écrire vous-même, décochez « Numéroté ».", { label }));
+}
+
 function chapterLabel(index: number): string {
   const book = state.book!;
   const ch = book.chapters[index];
-  // Les parties et les chapitres ont chacun leur numérotation (voir `section_numbers` dans model.rs).
-  const n = book.chapters.slice(0, index + 1).filter((c) => c.kind === ch.kind && c.numbered).length;
+  const n = sectionNumber(index);
   if (ch.kind === "part" && ch.numbered) {
     return ch.title ? t("Partie {n} : {title}", { n, title: ch.title }) : t("Partie {n}", { n });
   }
@@ -319,6 +361,7 @@ function chapterLabel(index: number): string {
 
 function renderList() {
   const book = state.book!;
+  void renderNumber();
   const list = $("chapter-list");
   const focused = list.contains(document.activeElement);
   list.innerHTML = book.chapters
@@ -470,6 +513,7 @@ function renderChapterProps() {
   const numbered = $("ch-numbered") as HTMLInputElement;
   numbered.checked = ch.numbered;
   $("ch-numbered-row").hidden = ch.kind !== "chapter" && ch.kind !== "part";
+  void renderNumber();
   fitTitles();
 }
 
@@ -2432,7 +2476,7 @@ function addChapter() {
   const chapter: Chapter = {
     id: newChapterId(book),
     kind: "chapter",
-    title: t("Nouveau chapitre"),
+    title: null,
     subtitle: null,
     numbered: true,
     blocks: [{ type: "paragraph", inlines: [] }],
@@ -2443,7 +2487,8 @@ function addChapter() {
     book.chapters = chapters;
   });
   selectChapter(state.selected + 1);
-  ($("ch-title") as HTMLInputElement).select();
+  $("ch-title").focus();
+  setStatus(t("Chapitre ajouté. Il porte déjà son numéro ; son titre est facultatif."));
 }
 
 /** Ajoute, avant la section choisie, la page qui ouvre une nouvelle partie. */
@@ -2790,6 +2835,7 @@ function wire() {
     change(`title:${current().id}`, () => updateChapter(state.selected, { title }));
     scheduleListRender();
   });
+  $("ch-title").addEventListener("change", () => void dropRepeatedNumber());
   $("ch-subtitle").addEventListener("input", (e) => {
     const subtitle = oneLine(e.target as HTMLTextAreaElement) || null;
     change(`subtitle:${current().id}`, () => updateChapter(state.selected, { subtitle }));

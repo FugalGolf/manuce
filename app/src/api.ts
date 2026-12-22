@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   Book,
   Catalog,
+  ChapterKind,
   CoverReport,
   Issue,
   Place,
@@ -59,6 +60,8 @@ export const api = {
       large,
       reuse,
     }),
+  sectionNumber: (kind: ChapterKind, number: number, language: string, title: string | null) =>
+    invoke<{ label: string; repeated: boolean; rest: string | null }>("section_number", { kind, number, language, title }),
   previewEbook: (book: Book, index: number) => invoke<string>("preview_ebook", { book, index }),
   previewCover: (book: Book, template: boolean) =>
     invoke<{ svg: string; report: CoverReport }>("preview_cover", { book, template }),

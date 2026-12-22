@@ -225,6 +225,13 @@ summary { cursor: pointer; font-weight: 600; margin-bottom: 9px; }
   background: none;
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Libertinus Serif", serif;
 }
+#ch-number {
+  margin: 14px 0 0;
+  color: var(--accent);
+  font-size: calc(0.93rem * var(--text-zoom, 1));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
 #ch-title { margin-top: 4px; font-size: calc(2.4rem * var(--text-zoom, 1)); line-height: 1.2; }
 #ch-subtitle { margin: 4px 0 26px; font-size: calc(1.15rem * var(--text-zoom, 1)); line-height: 1.4; font-style: italic; }
 #ch-subtitle:placeholder-shown { font-family: inherit; font-size: 0.93rem; font-style: normal; }

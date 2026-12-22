@@ -15,9 +15,11 @@ use serde::Serialize;
 
 use crate::cover::{self, MIN_DPI, spine_text_min_pages};
 use crate::export::prepare::base_layout;
+use crate::export::prepare::section_label;
 use crate::images::{file_name, load_image, read_image};
+use crate::import::structure::strip_repeated_number;
 use crate::import::structure::{clean_inlines, fold};
-use crate::model::{Block, Book, ChapterKind, Inline, Link, Picture, Printer, Store};
+use crate::model::{Block, Book, ChapterKind, Inline, Link, Picture, Printer, Store, section_numbers};
 use crate::tr;
 
 /// En dessous, une image imprimée paraît floue (et Amazon KDP le signale).
@@ -488,6 +490,7 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
 
     // Contenu
     let mut titles: HashSet<String> = HashSet::new();
+    let numbers = section_numbers(&book.chapters);
     let mut used_store_links: Vec<String> = Vec::new();
     let mut empty_paragraphs = 0;
     let mut extra_spaces = 0;
@@ -509,6 +512,24 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
                     tr!("Section sans titre ni numéro : elle n'apparaîtra pas dans la table des matières."),
                 )
                 .at(ci, None),
+            );
+        }
+        if let (Some(n), Some(title)) = (numbers[ci], &ch.title)
+            && strip_repeated_number(ch.kind, n, title).is_some()
+        {
+            let label = section_label(ch.kind, n, &book.metadata.language);
+            issues.push(
+                Issue::new(
+                    Severity::Warning,
+                    "title_number",
+                    tr!(
+                        "Le titre « {title} » répète le numéro : Manuce écrit déjà « {label} » au-dessus.",
+                        title = title.trim(),
+                        label = label
+                    ),
+                )
+                .at(ci, None)
+                .fix("title_numbers"),
             );
         }
         if let Some(t) = ch.title.as_deref().filter(|t| !t.trim().is_empty()) {
@@ -724,8 +745,16 @@ fn cap(issues: Vec<Issue>) -> Vec<Issue> {
 /// Applique une correction automatique à tout le livre.
 pub fn apply_fix(book: &Book, fix: &str) -> Book {
     let mut book = book.clone();
-    for ch in book.chapters.iter_mut() {
+    let numbers = section_numbers(&book.chapters);
+    for (ch, number) in book.chapters.iter_mut().zip(numbers) {
         match fix {
+            "title_numbers" => {
+                if let (Some(n), Some(title)) = (number, &ch.title)
+                    && let Some(rest) = strip_repeated_number(ch.kind, n, title)
+                {
+                    ch.title = rest;
+                }
+            }
             "empty_paragraphs" => {
                 ch.blocks.retain(|b| !matches!(b, Block::Paragraph { .. }) || !b.plain_text().trim().is_empty());
             }
@@ -825,6 +854,19 @@ mod tests {
         assert!(codes(&issues).contains(&"chapter_empty"));
         assert!(codes(&issues).contains(&"title_duplicate"));
         assert!(codes(&issues).contains(&"empty_paragraphs"));
+    }
+
+    #[test]
+    fn a_number_repeated_in_the_title_is_reported_and_fixed() {
+        let mut b = book(&["Texte."]);
+        b.chapters[0].title = Some("Chapitre 1 : Le départ".into());
+        let issue = check(&b, false).into_iter().find(|i| i.code == "title_number").unwrap();
+        assert_eq!((issue.chapter, issue.fix), (Some(0), Some("title_numbers")));
+        assert_eq!(apply_fix(&b, "title_numbers").chapters[0].title.as_deref(), Some("Le départ"));
+        // Sans numéro automatique, l'auteur écrit ce qu'il veut.
+        b.chapters[0].numbered = false;
+        assert!(!codes(&check(&b, false)).contains(&"title_number"));
+        assert_eq!(apply_fix(&b, "title_numbers"), b);
     }
 
     #[test]

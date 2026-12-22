@@ -4,6 +4,8 @@ pub mod docx;
 pub mod markdown;
 pub(crate) mod structure;
 
+pub use structure::strip_repeated_number;
+
 use std::path::Path;
 
 use crate::Error;

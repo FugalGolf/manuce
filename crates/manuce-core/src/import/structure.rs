@@ -228,6 +228,40 @@ fn strip_chapter_prefix(raw: &str) -> Option<Option<String>> {
     None
 }
 
+/// Le titre répète-t-il le numéro que Manuce écrit déjà (« Chapitre 2 », « 2. Le
+/// retour » pour le chapitre 2) ? Renvoie ce qui reste du titre une fois le
+/// numéro retiré. Plus prudent que l'import, car l'auteur a choisi ce titre :
+/// « Chapitre un jour » ou « 1984 » restent tels quels.
+pub fn strip_repeated_number(kind: ChapterKind, number: u32, title: &str) -> Option<Option<String>> {
+    let title = title.trim();
+    let mark = |c: char| matches!(c, '.' | ':' | ')' | '-' | '–' | '—');
+    // « 2 », « 2. », « 2 – Le retour »
+    if let Some(rest) = title.strip_prefix(&number.to_string()) {
+        let after = rest.trim_start().trim_start_matches(mark);
+        if rest.is_empty()
+            || (after.len() < rest.trim_start().len() && !after.starts_with(|c: char| !c.is_whitespace()))
+        {
+            let after = after.trim();
+            return Some((!after.is_empty()).then(|| after.to_string()));
+        }
+    }
+    match kind {
+        ChapterKind::Part => strip_part_prefix(title),
+        ChapterKind::Chapter => {
+            let rest = strip_chapter_prefix(title)?;
+            let mut words = title.split_whitespace().skip(1);
+            let token = words.next().unwrap_or_default();
+            // Un numéro en lettres doit être suivi d'une ponctuation, ou de rien.
+            let clear = rest.is_none()
+                || token.contains(|c: char| c.is_ascii_digit())
+                || token.ends_with(mark)
+                || words.next().is_some_and(|w| w.starts_with(mark));
+            clear.then_some(rest)
+        }
+        _ => None,
+    }
+}
+
 /// Si le titre annonce une partie (« Première partie », « Partie 2 : L'été »,
 /// « Part One »), renvoie son titre éventuel. Après le numéro, on exige une
 /// ponctuation : « Part two of the plan » est un titre ordinaire.
@@ -662,6 +696,27 @@ mod tests {
     fn whitespace_is_cleaned() {
         let out = clean_inlines(vec![Inline::text("\t Il  était "), Inline::italic("une  fois "), Inline::text(" ")]);
         assert_eq!(out, vec![Inline::text("Il était "), Inline::italic("une fois")]);
+    }
+
+    #[test]
+    fn finds_a_number_typed_in_the_title() {
+        let chapter = |t: &str| strip_repeated_number(ChapterKind::Chapter, 2, t);
+        let left = |t: &str| Some(Some(t.to_string()));
+        for alone in ["Chapitre 2", "chapitre deux", "CHAPTER II", "Chapitre 5", "2", "2."] {
+            assert_eq!(chapter(alone), Some(None), "{alone}");
+        }
+        for both in ["Chapitre 2 : Le retour", "Chapitre 2 Le retour", "Chapitre deux — Le retour", "2. Le retour"] {
+            assert_eq!(chapter(both), left("Le retour"), "{both}");
+        }
+        for title in
+            ["Le retour", "Chapitre un jour", "1984", "20 ans après", "2 frères", "2-3 jours", "2.5", "Chapitres"]
+        {
+            assert_eq!(chapter(title), None, "{title}");
+        }
+        let part = |t: &str| strip_repeated_number(ChapterKind::Part, 1, t);
+        assert_eq!(part("Première partie"), Some(None));
+        assert_eq!(part("Partie 1 : L'été"), left("L'été"));
+        assert_eq!(part("L'été"), None);
     }
 
     #[test]

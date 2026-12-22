@@ -11,12 +11,17 @@ All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 - The chapter list and the settings can be hidden (⇧⌘L / Ctrl+Shift+L).
 - **Text size in *Write***: − 100 % + at the bottom right, ⌘+ / ⌘− / ⌘0 (Ctrl on
   Windows and Linux) or a pinch on the trackpad. The book itself does not change.
+- The automatic number (“Chapter 2”) now shows above the title in *Write*, as in
+  the book, and the title is marked as optional. A number typed again in the
+  title is removed, with an explanation; the pre-publication check finds and
+  fixes the ones already in your books.
 - *Delete image* button in the image settings (double-click an image).
 - Arrow keys turn the pages of the previews; on the device previews, the next
   chapter follows the last page.
 
 ### Changed
 
+- A new chapter no longer gets “New chapter” as a title, which could end up in print.
 - **New interface in three workspaces**, one for each stage of the work:
   - *Write* (⌘1): the text has the window to itself, next to the chapters. The
     title and subtitle are at the top of the page.

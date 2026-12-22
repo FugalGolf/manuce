@@ -8,9 +8,11 @@
 use manuce_core::check::{self, Issue};
 use manuce_core::cover::{self, CoverReport};
 use manuce_core::export::pdf::{Place, PrintPreview};
+use manuce_core::export::prepare::section_label;
 use manuce_core::export::{docx, epub, pdf};
 use manuce_core::images;
-use manuce_core::model::{Store, TrimSize};
+use manuce_core::import::strip_repeated_number;
+use manuce_core::model::{ChapterKind, Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
 use manuce_core::{Book, PrintReport, box_set, sample, themes};
@@ -300,6 +302,21 @@ async fn preview_print(
     Ok(result)
 }
 
+/// Ce que Manuce écrit au-dessus du titre d'une section numérotée, dans la langue du livre.
+#[derive(Serialize)]
+struct SectionNumber {
+    label: String,
+    /// Le titre répète ce numéro : il reste `rest` une fois le numéro retiré.
+    repeated: bool,
+    rest: Option<String>,
+}
+
+#[tauri::command]
+fn section_number(kind: ChapterKind, number: u32, language: String, title: Option<String>) -> SectionNumber {
+    let rest = title.and_then(|t| strip_repeated_number(kind, number, &t));
+    SectionNumber { label: section_label(kind, number, &language), repeated: rest.is_some(), rest: rest.flatten() }
+}
+
 #[tauri::command]
 async fn preview_ebook(book: Book, index: usize) -> Result<String, String> {
     blocking(move || epub::preview_chapter_html(&book, index)).await
@@ -581,6 +598,7 @@ pub fn run() {
             export_pdf,
             preview_print,
             preview_ebook,
+            section_number,
             preview_cover,
             export_cover,
             check_book,
