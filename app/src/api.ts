@@ -25,6 +25,8 @@ export const api = {
     invoke<{ book: Book; report: ReimportReport }>("reimport_manuscript", { book, path }),
   openProject: (path: string) => invoke<Book>("open_project", { path }),
   saveProject: (path: string, book: Book) => invoke<void>("save_project", { path, book }),
+  /** Image du texte, sous forme d'adresse `data:`. */
+  imageData: (path: string) => invoke<string>("image_data", { path }),
   exportEpub: (path: string, book: Book, store: StoreId | null = null) =>
     invoke<void>("export_epub", { path, book, store }),
   /** Extrait gratuit (EPUB ou PDF selon l'extension du fichier). */
@@ -45,7 +47,11 @@ export const api = {
   fixBook: (book: Book, fix: string) => invoke<Book>("fix_book", { book, fix }),
   /** Enregistre dans le projet (ou une copie de secours s'il n'a pas encore de fichier). */
   autosave: (path: string | null, book: Book) =>
-    invoke<{ version: VersionInfo | null }>("autosave", { path, book }),
+    invoke<{
+      version: VersionInfo | null;
+      /** Images rangées à côté du projet : ancien et nouveau chemin. */
+      moved: [string, string][];
+    }>("autosave", { path, book }),
   saveVersion: (book: Book, kind: VersionKind) => invoke<VersionInfo>("save_version", { book, kind }),
   listVersions: (identifier: string) => invoke<VersionInfo[]>("list_versions", { identifier }),
   loadVersion: (identifier: string, id: string) => invoke<Book>("load_version", { identifier, id }),

@@ -14,7 +14,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ask, message, open, save } from "@tauri-apps/plugin-dialog";
 import { api } from "./api";
-import { ChapterEditor, type CommandName, activeState } from "./editor";
+import { ChapterEditor, type CommandName, activeState, loadPicture } from "./editor";
 import { History, type Snapshot } from "./history";
 import { type Lang, getLang, initialLang, locale, num, setLang, t, tn, translatePage } from "./i18n";
 import { mergedOrigin, splitOrigins } from "./origin";
@@ -30,6 +30,7 @@ import {
   type Cover,
   type Issue,
   type Paper,
+  type Picture,
   type ReimportReport,
   type SceneBreakStyle,
   type Settings,
@@ -122,7 +123,7 @@ async function showError(e: unknown) {
 function wordCount(blocks: Block[]): number {
   let n = 0;
   for (const b of blocks) {
-    if (b.type === "scene_break") continue;
+    if (!("inlines" in b)) continue;
     for (const i of b.inlines) if (i.type === "text") n += i.text.split(/\s+/).filter(Boolean).length;
   }
   return n;
@@ -160,6 +161,27 @@ function updateChapter(index: number, patch: Partial<Chapter>) {
 
 function current(): Chapter {
   return state.book!.chapters[state.selected];
+}
+
+/**
+ * Met à jour les images du livre et de l'éditeur sans que ce soit une
+ * modification (ni étape d'annulation, ni nouvel enregistrement).
+ */
+function syncPictures(change: (picture: Picture) => Picture) {
+  const book = state.book!;
+  book.chapters = book.chapters.map((ch) =>
+    ch.blocks.some((b) => b.type === "image")
+      ? { ...ch, blocks: ch.blocks.map((b) => (b.type === "image" ? { type: "image", ...change(b) } : b)) }
+      : ch,
+  );
+  editor?.syncPictures(change);
+}
+
+/** Les images que l'enregistrement a rangées à côté du projet. */
+function applyMoved(book: Book, moved: [string, string][]) {
+  if (!moved.length || state.book?.metadata.identifier !== book.metadata.identifier) return;
+  const paths = new Map(moved);
+  syncPictures((p) => (paths.has(p.path) ? { ...p, path: paths.get(p.path)! } : p));
 }
 
 function markDirty() {
@@ -242,6 +264,7 @@ function loadBook(book: Book, projectPath: string | null) {
       undo: () => runAction("undo"),
       redo: () => runAction("redo"),
       link: () => openLinkDialog(),
+      picture: () => openPictureDialog(),
     });
   }
   renderAll();
@@ -715,12 +738,97 @@ function applyLinkDialog() {
   setStatus(href ? t("Lien posé.") : t("Lien retiré."));
 }
 
+// --- Images du texte --------------------------------------------------------------------
+
+async function pickPicture(): Promise<string | null> {
+  const path = await open({
+    multiple: false,
+    filters: [{ name: t("Image (JPEG ou PNG)"), extensions: ["jpg", "jpeg", "png"] }],
+  });
+  return typeof path === "string" ? path : null;
+}
+
+/** Bouton « Image » : règle l'image sélectionnée, ou en ajoute une. */
+async function pictureButton() {
+  if (!editor) return;
+  if (editor.selectedPicture()) return openPictureDialog();
+  const chapter = current().id;
+  const path = await pickPicture();
+  if (path && state.book && current().id === chapter) await insertPicture(path);
+}
+
+async function insertPicture(path: string) {
+  try {
+    await loadPicture(path); // refuse tout de suite un fichier illisible
+  } catch (e) {
+    return showError(e);
+  }
+  history.breakGroup();
+  editor?.insertPicture({ path });
+  openPictureDialog();
+}
+
+/**
+ * Image choisie avec « Remplacer… », pas encore appliquée. Sinon on garde celle
+ * du texte, dont le fichier a pu être déplacé par l'enregistrement automatique.
+ */
+let replacement: string | null = null;
+
+function renderPictureDialog() {
+  const img = $("im-preview") as HTMLImageElement;
+  img.removeAttribute("src");
+  const path = replacement ?? editor?.selectedPicture()?.path;
+  if (!path) return;
+  loadPicture(path).then(
+    (src) => {
+      if (path === (replacement ?? editor?.selectedPicture()?.path)) img.src = src;
+    },
+    () => {},
+  );
+  const full = ($("im-full") as HTMLInputElement).checked;
+  const width = $("im-width") as HTMLInputElement;
+  width.disabled = full;
+  $("im-width-value").textContent = full ? "" : `${width.value} %`;
+}
+
+function openPictureDialog() {
+  const picture = editor?.selectedPicture();
+  if (!picture) return;
+  replacement = null;
+  ($("im-alt") as HTMLTextAreaElement).value = picture.alt ?? "";
+  ($("im-caption") as HTMLInputElement).value = picture.caption ?? "";
+  ($("im-width") as HTMLInputElement).value = String(picture.width ?? 100);
+  ($("im-full") as HTMLInputElement).checked = !!picture.full_page;
+  renderPictureDialog();
+  ($("image-dialog") as HTMLDialogElement).showModal();
+  $("im-alt").focus();
+}
+
+function applyPictureDialog() {
+  const old = editor?.selectedPicture();
+  ($("image-dialog") as HTMLDialogElement).close();
+  if (!old) return;
+  const alt = ($("im-alt") as HTMLTextAreaElement).value.replace(/\s+/g, " ").trim();
+  const caption = ($("im-caption") as HTMLInputElement).value.trim();
+  const width = Number(($("im-width") as HTMLInputElement).value);
+  const picture: Picture = { path: replacement ?? old.path };
+  if (alt) picture.alt = alt;
+  if (caption) picture.caption = caption;
+  if (width < 100) picture.width = width;
+  if (($("im-full") as HTMLInputElement).checked) picture.full_page = true;
+  // Une image remplacée n'est plus celle du manuscrit.
+  if (old.digest && !replacement) picture.digest = old.digest;
+  history.breakGroup();
+  editor!.setPicture(picture);
+  editor!.focus();
+}
+
 /** Nombre d'utilisations d'un lien boutique dans le texte. */
 function storeLinkUses(id: string): number {
   let n = 0;
   for (const ch of state.book!.chapters)
     for (const b of ch.blocks)
-      if (b.type !== "scene_break")
+      if ("inlines" in b)
         for (const i of b.inlines) if (i.type === "text" && typeof i.link === "object" && i.link.store === id) n++;
   return n;
 }
@@ -796,7 +904,7 @@ async function deleteStoreLink(index: number) {
       book.chapters = book.chapters.map((ch) => ({
         ...ch,
         blocks: ch.blocks.map((b) =>
-          b.type === "scene_break"
+          !("inlines" in b)
             ? b
             : {
                 ...b,
@@ -1082,7 +1190,8 @@ async function autosave(): Promise<boolean> {
   const path = state.projectPath;
   state.autosaving = (async () => {
     try {
-      await api.autosave(path, book);
+      const { moved } = await api.autosave(path, book);
+      if (state.projectPath === path) applyMoved(book, moved);
       if (path && state.revision === revision && state.projectPath === path) {
         state.dirty = false;
         updateTitle();
@@ -1399,7 +1508,8 @@ async function saveProject(saveAs = false): Promise<boolean> {
   try {
     window.clearTimeout(state.autosaveTimer);
     const revision = state.revision;
-    await api.autosave(path, book);
+    const { moved } = await api.autosave(path, book);
+    applyMoved(book, moved);
     state.projectPath = path;
     state.dirty = state.revision !== revision;
     updateTitle();
@@ -1511,6 +1621,11 @@ async function exportWord() {
       change(null, () => {
         book.source = next.source;
         book.chapters = book.chapters.map((ch, i) => ({ ...ch, origin: next.chapters[i]?.origin ?? ch.origin }));
+        // Les images ajoutées dans Manuce font maintenant partie du manuscrit.
+        const digests = new Map(
+          next.chapters.flatMap((ch) => ch.blocks).map((b) => (b.type === "image" ? [b.path, b.digest] : ["", undefined])),
+        );
+        syncPictures((p) => (p.digest || !digests.get(p.path) ? p : { ...p, digest: digests.get(p.path) }));
       });
       hideBanner();
     }
@@ -1777,6 +1892,11 @@ function runAction(id: string) {
   const now = performance.now();
   if (id === lastAction.id && now - lastAction.time < 250) return;
   lastAction = { id, time: now };
+  if ((id === "undo" || id === "redo") && ($("image-dialog") as HTMLDialogElement).open) {
+    // On annule la saisie dans la fenêtre, pas l'image qu'elle est en train de régler.
+    document.execCommand(id);
+    return;
+  }
   switch (id) {
     case "open":
     case "import":
@@ -2057,6 +2177,26 @@ function wire() {
     }
   });
 
+  // Images du texte.
+  $("btn-image").addEventListener("mousedown", (e) => e.preventDefault());
+  $("btn-image").onclick = () => void pictureButton();
+  $("im-ok").onclick = applyPictureDialog;
+  $("im-cancel").onclick = () => ($("image-dialog") as HTMLDialogElement).close();
+  $("im-close").onclick = () => ($("image-dialog") as HTMLDialogElement).close();
+  $("im-width").addEventListener("input", renderPictureDialog);
+  $("im-full").addEventListener("change", renderPictureDialog);
+  $("im-replace").onclick = async () => {
+    const path = await pickPicture();
+    if (!path) return;
+    try {
+      await loadPicture(path);
+      replacement = path;
+      renderPictureDialog();
+    } catch (e) {
+      await showError(e);
+    }
+  };
+
   // Liens.
   $("btn-link").addEventListener("mousedown", (e) => e.preventDefault());
   $("btn-link").onclick = () => openLinkDialog();
@@ -2210,7 +2350,10 @@ async function init() {
     await getCurrentWebview().onDragDropEvent((event) => {
       const p = event.payload;
       document.body.classList.toggle("dragging", p.type === "enter" || p.type === "over");
-      if (p.type === "drop" && p.paths.length > 0) void openPath(p.paths[0]);
+      if (p.type !== "drop" || !p.paths.length) return;
+      const path = p.paths[0];
+      if (!/\.(png|jpe?g)$/i.test(path)) void openPath(path);
+      else if (editor && state.book && !document.querySelector("dialog[open]")) void insertPicture(path);
     });
     // Fermer la fenêtre : on enregistre, ou on demande pour un import jamais enregistré.
     await getCurrentWindow().onCloseRequested(async (event) => {

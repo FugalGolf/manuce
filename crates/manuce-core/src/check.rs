@@ -14,10 +14,14 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use crate::cover::{self, MIN_DPI, SPINE_TEXT_MIN_PAGES};
-use crate::images::load_image;
+use crate::export::prepare::base_layout;
+use crate::images::{file_name, load_image, read_image};
 use crate::import::structure::{clean_inlines, fold};
-use crate::model::{Block, Book, ChapterKind, Inline, Link, Store};
+use crate::model::{Block, Book, ChapterKind, Inline, Link, Picture, Store};
 use crate::tr;
+
+/// En dessous, une image imprimée paraît floue (et Amazon KDP le signale).
+const MIN_PICTURE_DPI: f32 = 200.0;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -262,6 +266,55 @@ fn valid_url(url: &str) -> bool {
     }
 }
 
+/// Une image du texte : lisible, assez définie pour l'impression, décrite.
+fn check_picture(issues: &mut Vec<Issue>, book: &Book, ci: usize, bi: usize, picture: &Picture) {
+    let name = file_name(&picture.path);
+    match read_image(&picture.path) {
+        Err(reason) => issues.push(
+            Issue::new(
+                Severity::Error,
+                "image_unreadable",
+                tr!("Image impossible à lire, à remplacer ou à retirer : {reason}", reason = reason),
+            )
+            .at(ci, Some(bi)),
+        ),
+        Ok((_, info)) => {
+            let layout = base_layout(book);
+            let width_mm = layout.width_mm - layout.inner_mm - layout.outer_mm;
+            let share = if picture.full_page { 100.0 } else { f32::from(picture.width) };
+            let dpi = info.width as f32 / (width_mm * share / 100.0 / 25.4);
+            if dpi < MIN_PICTURE_DPI {
+                issues.push(
+                    Issue::new(
+                        Severity::Warning,
+                        "image_low_resolution",
+                        tr!(
+                            "Image « {name} » en {dpi} ppp : elle risque d'être floue une fois imprimée. Réduisez sa largeur ou prenez une version plus grande ({min} ppp au moins, 300 de préférence).",
+                            name = name,
+                            dpi = dpi.round(),
+                            min = MIN_PICTURE_DPI
+                        ),
+                    )
+                    .at(ci, Some(bi)),
+                );
+            }
+        }
+    }
+    if picture.alt.as_deref().is_none_or(|a| a.trim().is_empty()) {
+        issues.push(
+            Issue::new(
+                Severity::Warning,
+                "image_not_described",
+                tr!(
+                    "Image « {name} » sans description : les lecteurs aveugles ne sauront pas ce qu'elle montre.",
+                    name = name
+                ),
+            )
+            .at(ci, Some(bi)),
+        );
+    }
+}
+
 fn check_links(
     issues: &mut Vec<Issue>,
     book: &Book,
@@ -423,12 +476,16 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
     let mut empty_paragraphs = 0;
     let mut extra_spaces = 0;
     for (ci, ch) in book.chapters.iter().enumerate() {
-        let has_text = ch.blocks.iter().any(|b| !b.plain_text().trim().is_empty());
+        let has_text = ch.blocks.iter().any(|b| matches!(b, Block::Image(_)) || !b.plain_text().trim().is_empty());
         // Une page de partie peut ne porter que son titre.
         if !has_text && ch.kind != ChapterKind::Part {
             issues.push(Issue::new(Severity::Warning, "chapter_empty", tr!("Section vide.")).at(ci, None));
         }
-        if ch.kind.can_be_numbered() && !ch.numbered && ch.title.as_deref().is_none_or(|t| t.trim().is_empty()) {
+        if ch.kind.can_be_numbered()
+            && !ch.numbered
+            && !ch.is_plate()
+            && ch.title.as_deref().is_none_or(|t| t.trim().is_empty())
+        {
             issues.push(
                 Issue::new(
                     Severity::Info,
@@ -454,6 +511,10 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
 
         let mut quotes = [0usize; 5]; // « » “ ” "
         for (bi, block) in ch.blocks.iter().enumerate() {
+            if let Block::Image(picture) = block {
+                check_picture(&mut issues, book, ci, bi, picture);
+                continue;
+            }
             if block.inlines().is_none() {
                 continue;
             }

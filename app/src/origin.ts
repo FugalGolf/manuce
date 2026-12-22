@@ -2,7 +2,7 @@
 //
 // Ces deux fonctions doivent donner exactement le même résultat que
 // `fingerprint` et `start_of` dans crates/manuce-core/src/reimport.rs.
-// Valeur de référence partagée : voir le test `fingerprint_reference_value`.
+// Valeur de référence partagée : voir les tests `fingerprint_reference_value` et suivants.
 
 import type { Block, Chapter, Inline, Origin } from "./types";
 
@@ -59,6 +59,9 @@ export function fingerprint(blocks: Block[]): string {
         parts.push("\u0004");
         pushInlines(parts, b.inlines);
         break;
+      case "image":
+        parts.push("\u0007" + (b.digest ?? "") + "|" + (b.caption ?? ""));
+        break;
     }
   });
   return fnv1a32(new TextEncoder().encode(parts.join("")));
@@ -67,7 +70,7 @@ export function fingerprint(blocks: Block[]): string {
 /** Les 60 premiers caractères du texte, espaces normalisées. */
 export function startOf(blocks: Block[]): string {
   for (const b of blocks) {
-    if (b.type === "scene_break") continue;
+    if (!("inlines" in b)) continue;
     const text = b.inlines
       .map((i) => (i.type === "break" ? "\n" : i.type === "note" ? "\ufffc" : i.text))
       .join("")

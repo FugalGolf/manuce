@@ -130,10 +130,44 @@
   }
 }
 
-/// Compose les blocs d'un chapitre (`drop` : lettrine au premier paragraphe).
+/// Une image et sa légende. Une image trop haute pour la page est réduite.
+#let picture(b, style) = {
+  let alt = b.at("alt", default: none)
+  let caption = b.at("caption", default: none)
+  let full = b.at("full_page", default: false)
+  let body = layout(size => {
+    let file = image.with("/" + b.path, alt: alt)
+    let under = if caption != none { (style.caption)(caption) }
+    let width = size.width * (if full { 100% } else { b.at("width", default: 100) * 1% })
+    let height = measure(file(width: width)).height
+    let room = size.height - if under != none { measure(block(width: size.width, under)).height + 1em.to-absolute() } else { 0pt }
+    if height > room { width = width * (room / height) }
+    set par(justify: false, first-line-indent: 0pt)
+    align(center, {
+      block(below: 0pt, file(width: width))
+      under
+    })
+  })
+  if full {
+    // Page entière : l'image prend la prochaine page libre, et le texte
+    // continue avant elle plutôt que de laisser un blanc.
+    place(top, float: true, clearance: 0pt, block(width: 100%, height: 100%, {
+      [#metadata("plate") <manuce-plate>]
+      align(horizon, body)
+    }))
+  } else {
+    block(above: 1.3em, below: 1.3em, width: 100%, breakable: false, body)
+  }
+}
+
+/// Compose les blocs d'un chapitre (`drop` : lettrine au premier paragraphe,
+/// même s'il est précédé d'une image).
 #let render-blocks(blocks, data, style, drop: false) = {
+  let opening = blocks.position(b => b.type != "image")
   for (i, b) in blocks.enumerate() {
-    if drop and i == 0 and b.type == "paragraph" {
+    if b.type == "image" {
+      picture(b, style)
+    } else if drop and i == opening and b.type == "paragraph" {
       dropcap-par(b.inlines, data, style)
     } else if b.type == "paragraph" {
       let body = spans(b.inlines, lead: style.lead)
@@ -142,7 +176,7 @@
         align(center, par(justify: false, first-line-indent: 0pt, body))
       } else if a == "right" {
         align(right, par(justify: false, first-line-indent: 0pt, body))
-      } else if drop and i == 1 and blocks.first().type == "paragraph" {
+      } else if drop and i > 0 and i - 1 == opening and blocks.at(opening).type == "paragraph" {
         // Après la lettrine (composée à part), le paragraphe suivant garde son retrait.
         par(first-line-indent: (amount: style.indent, all: true), body)
       } else {
@@ -186,6 +220,9 @@
 
 /// Les pages de partie n'ont pas de numéro (les blanches non plus).
 #let is-part-page(p) = query(<manuce-part>).any(m => m.location().page() == p)
+
+/// Les images en pleine page n'ont ni en-tête ni numéro.
+#let is-plate(p) = query(<manuce-plate>).any(m => m.location().page() == p)
 
 #let body-start() = {
   let found = query(<manuce-body>)
@@ -271,6 +308,8 @@
     set par(first-line-indent: 0pt)
     text(size: 0.94em, body)
   })),
+  // Légende d'une image.
+  caption: body => block(above: 0.8em, below: 0pt, text(size: 0.84em, style: "italic", hyphenate: false, body)),
   // Dédicace et épigraphe.
   ornamental: (ch, data, style) => {
     v(26%)
@@ -356,7 +395,9 @@
   mark-start
   // Les notes sont numérotées par chapitre.
   counter(footnote).update(0)
-  (style.chapter-head)(ch, data)
+  // Une section sans titre qui s'ouvre sur une image (carte, frontispice) n'a que l'image.
+  let bare = ch.title == none and ch.label == none and ch.blocks.len() > 0 and ch.blocks.first().type == "image"
+  if not bare { (style.chapter-head)(ch, data) }
   render-blocks(ch.blocks, data, style, drop: ch.drop_cap and data.drop_cap_lines > 0)
   mark-end
 }
@@ -400,7 +441,7 @@
     header: context {
       let p = here().page()
       let start = body-start()
-      if start == none or p < start or starts-section(p) or p in blank-pages() {
+      if start == none or p < start or starts-section(p) or is-plate(p) or p in blank-pages() {
         none
       } else {
         (style.running-head)(data, calc.even(p))
@@ -409,7 +450,7 @@
     footer: context {
       let p = here().page()
       let start = body-start()
-      if start == none or p < start or p in blank-pages() or is-part-page(p) {
+      if start == none or p < start or p in blank-pages() or is-part-page(p) or is-plate(p) {
         none
       } else {
         (style.folio)(counter(page).display(), starts-section(p), calc.even(p))

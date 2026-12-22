@@ -2,6 +2,26 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **Images in the text** (JPEG and PNG): maps, drawings, photos. They are
+  imported from Word (with their size, description and caption) and Markdown,
+  or added in the app with the *Image* button or by dropping a file. Each image
+  has a width, an optional caption and a description for blind readers, and can
+  take a full page of the print book. They are kept in the EPUB, the PDF and the
+  Word export, and keep their settings when the manuscript is reimported.
+- Images are copied to a `<project>-images` folder next to the project when it
+  is saved, so the project no longer depends on the original files.
+- The pre-publication check reports images that cannot be read, that are too
+  small to print well (under 200 dpi) or that have no description.
+
+### Notes
+
+- Manuce 0.6 and earlier cannot open a project that contains an image in the
+  text.
+
 ## [0.6.0] — 2026-12-22
 
 ### Added

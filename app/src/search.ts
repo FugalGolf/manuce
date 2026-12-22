@@ -53,7 +53,7 @@ export function fold(text: string, opts: SearchOptions): string {
 
 /** Texte brut d'un bloc (un retour à la ligne pour chaque saut de ligne). */
 export function blockText(block: Block): string {
-  if (block.type === "scene_break") return "";
+  if (!("inlines" in block)) return "";
   // Un appel de note compte pour un caractère, comme dans l'éditeur (le texte des notes n'est pas cherché).
   return block.inlines.map((i) => (i.type === "text" ? i.text : i.type === "note" ? "\ufffc" : "\n")).join("");
 }
@@ -183,7 +183,7 @@ export function replaceInChapter(ch: Chapter, matches: Match[], replacement: str
   if (byBlock.size) {
     next.blocks = ch.blocks.map((b, i) => {
       const list = byBlock.get(i);
-      if (!list || b.type === "scene_break") return b;
+      if (!list || !("inlines" in b)) return b;
       let inlines = b.inlines;
       for (const m of [...list].sort((x, y) => y.start - x.start)) {
         inlines = replaceInInlines(inlines, m.start, m.length, replacement);

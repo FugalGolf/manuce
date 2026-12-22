@@ -103,7 +103,7 @@ Facultative : un projet qui n'en a pas reçoit les valeurs par défaut.
 
 ## Chemins de fichiers
 
-`cover.front_image` et `source.path` sont enregistrés **relativement au
+`cover.front_image`, `source.path` et le `path` des images du texte sont enregistrés **relativement au
 projet** quand le fichier se trouve dans le dossier du projet ou un de ses
 sous-dossiers (séparateur `/`), et en chemin absolu sinon. Rangez l'image et
 le manuscrit à côté du `.manuce` : vous pourrez déplacer ou partager le dossier
@@ -132,6 +132,25 @@ entier sans rien casser.
 | `heading` | `level` (2 et plus : intertitre dans un chapitre), `inlines` |
 | `scene_break` | — |
 | `quote` | `inlines` |
+| `image` | `path`, et facultativement `alt`, `caption`, `width`, `full_page`, `digest` (voir ci-dessous) |
+
+Une image (`image`, JPEG ou PNG) est un bloc à part entière, centré :
+
+- `alt` : description lue aux lecteurs aveugles ; `caption` : légende, en texte simple ;
+- `width` : largeur en % de celle du texte, de 10 à 100 (100 si le champ est
+  absent). Une image trop haute pour la page est réduite ;
+- `full_page` : dans le livre imprimé, l'image occupe seule la prochaine page
+  libre, sans en-tête ni numéro ;
+- `digest` : empreinte de l'image dans le manuscrit, qui permet au réimport de
+  la reconnaître. Absente si l'image a été ajoutée ou remplacée dans Manuce.
+
+À l'enregistrement, les images prises dans un document Word ou ailleurs sur
+l'ordinateur sont copiées dans un dossier `<projet>-images`, à côté du projet.
+Tant que le projet n'est pas enregistré, `path` peut désigner une image restée
+dans le document : `manuscrit.docx#word/media/image1.png`.
+
+Les versions 0.6 et antérieures de Manuce ne savent pas ouvrir un projet qui
+contient une image dans le texte.
 
 ## Fragments (`inlines`)
 
@@ -186,6 +205,7 @@ Une section sans `origin` a été créée dans Manuce : un réimport la conserve
 À l'export, `manuce-core` produit une structure dérivée (`RenderData`, voir
 `export/prepare.rs`) que reçoivent les thèmes Typst : `meta`, `labels`,
 `layout` (dimensions en millimètres), `pages`, `lead` (dédicaces en tête),
-`chapters` (avec `label`, `number`, `toc`, `first_body`, `in_part`), `scene_break`, `font` et `has_parts`.
+`chapters` (avec `label`, `number`, `toc`, `first_body`, `in_part`), `scene_break`, `font` et `has_parts`. Les
+images y portent un nom interne (`images/img-001.jpg`).
 Le premier mot de chaque chapitre y est isolé dans un fragment marqué
 `lead: true`, que le thème peut composer en petites capitales.

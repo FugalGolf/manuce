@@ -8,6 +8,7 @@
 use manuce_core::check::{self, Issue};
 use manuce_core::cover::{self, CoverReport};
 use manuce_core::export::{docx, epub, pdf};
+use manuce_core::images;
 use manuce_core::model::{Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
@@ -139,8 +140,22 @@ async fn open_project(path: String) -> Result<Book, String> {
 }
 
 #[tauri::command]
-async fn save_project(path: String, book: Book) -> Result<(), String> {
-    blocking(move || book.save(&path)).await
+async fn save_project(path: String, mut book: Book) -> Result<(), String> {
+    blocking(move || {
+        images::gather(&mut book, path.as_ref());
+        book.save(&path)
+    })
+    .await
+}
+
+/// Image du texte, à afficher dans l'éditeur.
+#[tauri::command]
+async fn image_data(path: String) -> Result<String, String> {
+    blocking(move || {
+        let (data, info) = images::read_image(&path).map_err(manuce_core::Error::Picture)?;
+        Ok(images::data_url(&data, info.format))
+    })
+    .await
 }
 
 /// Le manuscrit d'origine existe-t-il, et a-t-il changé depuis le dernier import ?
@@ -273,18 +288,22 @@ fn recovery_path(app: &tauri::AppHandle, identifier: &str) -> Result<PathBuf, St
 struct Autosaved {
     /// Version créée à cette occasion (au plus une toutes les 10 minutes).
     version: Option<VersionInfo>,
+    /// Images rangées à côté du projet : ancien et nouveau chemin.
+    moved: Vec<(String, String)>,
 }
 
 /// Enregistrement automatique : dans le projet s'il a un fichier, sinon dans
 /// une copie de secours. Crée au passage une version si la dernière a plus de
 /// 10 minutes.
 #[tauri::command]
-async fn autosave(app: tauri::AppHandle, path: Option<String>, book: Book) -> Result<Autosaved, String> {
+async fn autosave(app: tauri::AppHandle, path: Option<String>, mut book: Book) -> Result<Autosaved, String> {
     let versions = data_dir(&app, "versions")?;
     let recovery = recovery_path(&app, &book.metadata.identifier)?;
     blocking(move || {
+        let mut moved = Vec::new();
         match path {
             Some(path) => {
+                moved = images::gather(&mut book, path.as_ref());
                 book.save(&path)?;
                 let _ = std::fs::remove_file(&recovery);
             }
@@ -298,7 +317,7 @@ async fn autosave(app: tauri::AppHandle, path: Option<String>, book: Book) -> Re
         let store = VersionStore::for_book(&versions, &book);
         let now = now_ms();
         let version = if store.due(now) { Some(store.save(&book, VersionKind::Auto, now)?) } else { None };
-        Ok(Autosaved { version })
+        Ok(Autosaved { version, moved })
     })
     .await
 }
@@ -470,6 +489,7 @@ pub fn run() {
             reimport_manuscript,
             open_project,
             save_project,
+            image_data,
             export_epub,
             export_sample,
             export_docx,

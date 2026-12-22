@@ -40,10 +40,21 @@ pub fn import_file(path: impl AsRef<Path>) -> Result<Book, Error> {
         book.metadata.title =
             path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sans titre").replace(['_', '-'], " ");
     }
-    // On retient d'où vient chaque section pour pouvoir réimporter le manuscrit plus tard.
-    crate::reimport::stamp_origins(&mut book);
+    // Les images : dans le document Word lui-même, ou à côté du texte Markdown.
     // `absolute` et non `canonicalize`, qui donnerait sous Windows un chemin « \\?\C:\… ».
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    for picture in book.pictures_mut() {
+        if picture.path.starts_with('#') {
+            picture.path.insert_str(0, &absolute.to_string_lossy());
+        } else if !picture.path.contains("://") {
+            if let Some(dir) = absolute.parent() {
+                picture.path = dir.join(&picture.path).to_string_lossy().into_owned();
+            }
+            picture.digest = std::fs::read(&picture.path).ok().map(|data| crate::reimport::fnv1a32(&data));
+        }
+    }
+    // On retient d'où vient chaque section pour pouvoir réimporter le manuscrit plus tard.
+    crate::reimport::stamp_origins(&mut book);
     book.source = Some(Source {
         path: absolute.to_string_lossy().into_owned(),
         modified_ms: crate::reimport::file_modified_ms(path),

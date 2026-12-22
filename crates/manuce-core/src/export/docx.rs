@@ -3,7 +3,7 @@
 //! Le fichier garde tout ce que Manuce sait du texte : titres de chapitre
 //! (style « Titre 1 », un chapitre par page), sous-titres, intertitres,
 //! citations, centrage, changements de scène, italique, gras, petites
-//! capitales, liens et **vraies notes de bas de page Word**. Il est fait pour
+//! capitales, liens, images légendées et **vraies notes de bas de page Word**. Il est fait pour
 //! revenir : réimporté dans Manuce après corrections, il redonne exactement les
 //! mêmes sections et les mêmes blocs (voir le test `round_trip`).
 //!
@@ -20,15 +20,20 @@ use zip::write::SimpleFileOptions;
 use super::epub::esc;
 use super::prepare::section_label;
 use crate::Error;
+use crate::images::{ImageInfo, read_image};
 use crate::import::structure::classify_title;
 use crate::model::{
-    Align, Block, Book, Chapter, ChapterKind, Inline, Link, Origin, Signature, Source, primary_language,
+    Align, Block, Book, Chapter, ChapterKind, Inline, Link, Origin, Picture, Signature, Source, primary_language,
     section_numbers,
 };
-use crate::reimport::{file_modified_ms, fingerprint, start_of};
+use crate::reimport::{file_modified_ms, fingerprint, fnv1a32, start_of};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WP: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PIC: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 const HYPERLINK_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
 
 /// Ce qui s'accumule pendant l'écriture : liens (relations) et notes.
@@ -36,6 +41,20 @@ struct Parts<'a> {
     book: &'a Book,
     links: BTreeMap<String, String>, // adresse → rId
     notes: Vec<String>,              // XML des notes, dans l'ordre (id = indice + 1)
+    images: Vec<EmbeddedImage>,      // une fois chacune (rIdImage + indice + 1)
+    placed: usize,                   // images placées dans le texte
+}
+
+struct EmbeddedImage {
+    path: String,
+    data: Vec<u8>,
+    info: ImageInfo,
+}
+
+impl EmbeddedImage {
+    fn target(&self, index: usize) -> String {
+        format!("media/image{}.{}", index + 1, self.info.format.extension())
+    }
 }
 
 impl Parts<'_> {
@@ -123,6 +142,46 @@ fn runs(inlines: &[Inline], parts: &mut Parts, in_note: bool) -> String {
     out
 }
 
+/// Une image centrée, à la largeur choisie dans Manuce, suivie de sa légende.
+fn picture(p: &Picture, parts: &mut Parts, (text_width, text_height): (u32, u32)) -> Result<String, Error> {
+    let index = match parts.images.iter().position(|i| i.path == p.path) {
+        Some(index) => index,
+        None => {
+            let (data, info) = read_image(&p.path).map_err(Error::Picture)?;
+            parts.images.push(EmbeddedImage { path: p.path.clone(), data, info });
+            parts.images.len() - 1
+        }
+    };
+    parts.placed += 1;
+    let info = &parts.images[index].info;
+    // En EMU, l'unité des images de Word (635 par vingtième de point).
+    let (w, h) = (u64::from(info.width.max(1)), u64::from(info.height.max(1)));
+    let mut cx = u64::from(text_width) * 635 * u64::from(p.width.clamp(10, 100)) / 100;
+    let mut cy = cx * h / w;
+    // Une image très haute tient sur la page, avec sa légende.
+    let room = u64::from(text_height.saturating_sub(1200)) * 635;
+    if cy > room {
+        (cx, cy) = (room * w / h, room);
+    }
+    let (n, id) = (parts.placed, index + 1);
+    let alt = esc(p.alt.as_deref().unwrap_or_default().trim());
+    let drawing = format!(
+        "<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">\
+         <wp:extent cx=\"{cx}\" cy=\"{cy}\"/><wp:docPr id=\"{n}\" name=\"Image {n}\" descr=\"{alt}\"/>\
+         <a:graphic xmlns:a=\"{A}\"><a:graphicData uri=\"{PIC}\"><pic:pic xmlns:pic=\"{PIC}\">\
+         <pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Image {n}\"/><pic:cNvPicPr/></pic:nvPicPr>\
+         <pic:blipFill><a:blip r:embed=\"rIdImage{id}\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>\
+         <pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm>\
+         <a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>\
+         </wp:inline></w:drawing></w:r>"
+    );
+    let mut out = paragraph(Some("Picture"), None, &drawing);
+    if let Some(caption) = p.caption.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+        out.push_str(&paragraph(Some("Caption"), None, &run(caption, false, false, false, None)));
+    }
+    Ok(out)
+}
+
 fn paragraph(style: Option<&str>, align: Option<&str>, body: &str) -> String {
     let mut ppr = String::new();
     if let Some(s) = style {
@@ -163,7 +222,11 @@ fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
     (if fr { f } else { e }).to_string()
 }
 
-fn document_xml(book: &Book, parts: &mut Parts) -> String {
+fn document_xml(book: &Book, parts: &mut Parts) -> Result<String, Error> {
+    // Page A4 (ou Lettre en anglais américain), marges de 2,5 cm : confortable pour corriger.
+    let letter = matches!(book.metadata.language.as_str(), "en" | "en-US");
+    let (w, h) = if letter { (12240, 15840) } else { (11906, 16838) };
+    let text_area = (w - 2 * 1418, h - 2 * 1418);
     let m = &book.metadata;
     let lang = primary_language(&m.language);
     let mut body = String::new();
@@ -200,23 +263,21 @@ fn document_xml(book: &Book, parts: &mut Parts) -> String {
                 Block::Quote { inlines } => {
                     body.push_str(&paragraph(Some("Quote"), None, &runs(inlines, parts, false)))
                 }
+                Block::Image(p) => body.push_str(&picture(p, parts, text_area)?),
                 Block::SceneBreak => {
                     body.push_str(&paragraph(None, Some("center"), &run("* * *", false, false, false, None)))
                 }
             }
         }
     }
-    // Page A4 (ou Lettre en anglais américain), marges de 2,5 cm : confortable pour corriger.
-    let letter = m.language == "en" || m.language == "en-US";
-    let (w, h) = if letter { (12240, 15840) } else { (11906, 16838) };
-    format!(
+    Ok(format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
-         <w:document xmlns:w=\"{W}\" xmlns:r=\"{R}\"><w:body>\n{body}\
+         <w:document xmlns:w=\"{W}\" xmlns:r=\"{R}\" xmlns:wp=\"{WP}\"><w:body>\n{body}\
          <w:sectPr><w:footnotePr><w:numRestart w:val=\"continuous\"/></w:footnotePr>\
          <w:pgSz w:w=\"{w}\" w:h=\"{h}\"/>\
          <w:pgMar w:top=\"1418\" w:right=\"1418\" w:bottom=\"1418\" w:left=\"1418\" w:header=\"709\" w:footer=\"709\" w:gutter=\"0\"/>\
          </w:sectPr></w:body></w:document>"
-    )
+    ))
 }
 
 fn styles_xml(lang_tag: &str) -> String {
@@ -246,6 +307,10 @@ fn styles_xml(lang_tag: &str) -> String {
 <w:style w:type=\"paragraph\" w:styleId=\"Quote\"><w:name w:val=\"Quote\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/>\
 <w:pPr><w:spacing w:before=\"120\" w:after=\"120\"/><w:ind w:left=\"720\" w:right=\"720\" w:firstLine=\"0\"/></w:pPr>\
 <w:rPr><w:sz w:val=\"22\"/></w:rPr></w:style>\
+<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"Picture\"><w:name w:val=\"Picture\"/><w:basedOn w:val=\"Normal\"/>\
+<w:pPr><w:spacing w:before=\"240\" w:after=\"120\" w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/><w:jc w:val=\"center\"/></w:pPr></w:style>\
+<w:style w:type=\"paragraph\" w:styleId=\"Caption\"><w:name w:val=\"caption\"/><w:basedOn w:val=\"Normal\"/><w:qFormat/>\
+<w:pPr><w:spacing w:after=\"240\"/><w:ind w:firstLine=\"0\"/><w:jc w:val=\"center\"/></w:pPr><w:rPr><w:i/><w:sz w:val=\"20\"/></w:rPr></w:style>\
 <w:style w:type=\"paragraph\" w:styleId=\"FootnoteText\"><w:name w:val=\"footnote text\"/><w:basedOn w:val=\"Normal\"/>\
 <w:pPr><w:spacing w:line=\"240\" w:lineRule=\"auto\"/><w:ind w:firstLine=\"0\"/></w:pPr><w:rPr><w:sz w:val=\"20\"/></w:rPr></w:style>\
 <w:style w:type=\"character\" w:styleId=\"FootnoteReference\"><w:name w:val=\"footnote reference\"/>\
@@ -274,8 +339,8 @@ fn footnotes_xml(notes: &[String]) -> String {
 
 /// Le livre en document Word.
 pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
-    let mut parts = Parts { book, links: BTreeMap::new(), notes: Vec::new() };
-    let document = document_xml(book, &mut parts);
+    let mut parts = Parts { book, links: BTreeMap::new(), notes: Vec::new(), images: Vec::new(), placed: 0 };
+    let document = document_xml(book, &mut parts)?;
     let lang_tag = if book.metadata.language.contains('-') {
         book.metadata.language.clone()
     } else {
@@ -303,6 +368,13 @@ pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
             esc(url)
         ));
     }
+    for (i, image) in parts.images.iter().enumerate() {
+        rels.push_str(&format!(
+            "<Relationship Id=\"rIdImage{}\" Type=\"{IMAGE_REL}\" Target=\"{}\"/>",
+            i + 1,
+            image.target(i)
+        ));
+    }
     let footnote_override = if has_notes {
         "<Override PartName=\"/word/footnotes.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml\"/>"
     } else {
@@ -320,6 +392,8 @@ pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
                  <Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
                  <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
                  <Default Extension=\"xml\" ContentType=\"application/xml\"/>\
+                 <Default Extension=\"jpg\" ContentType=\"image/jpeg\"/>\
+                 <Default Extension=\"png\" ContentType=\"image/png\"/>\
                  <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
                  <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
                  <Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>\
@@ -382,6 +456,11 @@ pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
         zip.start_file("word/footnotes.xml", options)?;
         zip.write_all(footnotes_xml(&parts.notes).as_bytes())?;
     }
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (i, image) in parts.images.iter().enumerate() {
+        zip.start_file(format!("word/{}", image.target(i)), stored)?;
+        zip.write_all(&image.data)?;
+    }
     zip.finish()?;
     Ok(buf.into_inner())
 }
@@ -400,6 +479,10 @@ pub fn adopt_as_manuscript(book: &mut Book, path: &Path) -> Result<(), Error> {
         return Err(Error::Io(std::io::Error::from(std::io::ErrorKind::NotFound)));
     }
     let lang = primary_language(&book.metadata.language);
+    // Les images ajoutées dans Manuce viennent désormais du manuscrit, comme les autres.
+    for picture in book.pictures_mut().filter(|p| p.digest.is_none()) {
+        picture.digest = read_image(&picture.path).ok().map(|(data, _)| fnv1a32(&data));
+    }
     let numbers = section_numbers(&book.chapters);
     for (ch, num) in book.chapters.iter_mut().zip(numbers) {
         let title = classify_title(&heading_text(ch, num, &lang)).title;

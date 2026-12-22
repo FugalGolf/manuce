@@ -4,6 +4,7 @@
 //! - `# Titre` commence un chapitre (ou `##` si un seul `#` sert de titre au livre) ;
 //! - `---`, `***` ou `* * *` seuls sur une ligne marquent un changement de scène ;
 //! - `*italique*`, `**gras**`, `> citation` ;
+//! - `![description](carte.png "légende")` place une image ;
 //! - un en-tête YAML facultatif donne les métadonnées :
 //!
 //! ```text
@@ -18,7 +19,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::structure::{RawKind, RawPara, build_book, clean_inlines, fold};
 use crate::Error;
-use crate::model::{Book, Inline, Link, Metadata};
+use crate::model::{Book, Inline, Link, Metadata, Picture, plain_text};
 
 /// Sépare l'en-tête YAML (s'il existe) du reste du texte.
 fn split_front_matter(text: &str) -> (Option<&str>, &str) {
@@ -58,6 +59,20 @@ fn apply_front_matter(yaml: &str, meta: &mut Metadata) {
     }
 }
 
+/// Décode les `%20` d'une adresse (« ma%20carte.png » désigne « ma carte.png »).
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let code =
+            (bytes[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        out.push(code.unwrap_or(bytes[i]));
+        i += if code.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
 /// Importe un texte Markdown.
 pub fn import_markdown(text: &str) -> Result<Book, Error> {
     let (front, body) = split_front_matter(text);
@@ -91,6 +106,10 @@ pub fn import_markdown(text: &str) -> Result<Book, Error> {
     let mut note: Option<String> = None;
     let mut notes: std::collections::HashMap<String, Vec<Inline>> = std::collections::HashMap::new();
     const PENDING: char = '\u{0}';
+    // Image en cours : le texte qu'elle contient est sa description.
+    let mut image: Option<(Picture, String)> = None;
+    // Images du paragraphe en cours, à placer après lui.
+    let mut waiting: Vec<Picture> = Vec::new();
 
     for event in Parser::new_ext(body, Options::ENABLE_FOOTNOTES) {
         // Dans une définition de note, le texte va à la note.
@@ -118,7 +137,26 @@ pub fn import_markdown(text: &str) -> Result<Book, Error> {
             }
             continue;
         }
+        if let Some((_, alt)) = image.as_mut() {
+            match event {
+                Event::Text(t) | Event::Code(t) => alt.push_str(&t),
+                Event::SoftBreak | Event::HardBreak => alt.push(' '),
+                Event::End(TagEnd::Image) => {
+                    let (mut picture, alt) = image.take().expect("image en cours");
+                    picture.alt = Some(alt.trim().to_string()).filter(|a| !a.is_empty());
+                    let started = current.as_ref().is_some_and(|p| !plain_text(&p.inlines).trim().is_empty());
+                    if started { waiting.push(picture) } else { paras.push(RawPara::image(picture)) }
+                }
+                _ => {}
+            }
+            continue;
+        }
         match event {
+            Event::Start(Tag::Image { dest_url, title, .. }) => {
+                let mut picture = Picture::new(percent_decode(dest_url.trim()));
+                picture.caption = Some(title.trim().to_string()).filter(|c| !c.is_empty());
+                image = Some((picture, String::new()));
+            }
             Event::Start(Tag::FootnoteDefinition(label)) => {
                 flush(&mut current, &mut paras);
                 note = Some(label.to_string());
@@ -142,6 +180,7 @@ pub fn import_markdown(text: &str) -> Result<Book, Error> {
             }
             Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item) => {
                 flush(&mut current, &mut paras);
+                paras.extend(waiting.drain(..).map(RawPara::image));
             }
             Event::Start(Tag::BlockQuote(_)) => quote_depth += 1,
             Event::End(TagEnd::BlockQuote(_)) => quote_depth = quote_depth.saturating_sub(1),

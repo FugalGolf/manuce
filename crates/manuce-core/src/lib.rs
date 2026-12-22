@@ -49,6 +49,8 @@ pub enum Error {
     Format(String),
     #[error("{}", tr!("image de couverture : {error}", error = .0))]
     Image(String),
+    #[error("{}", tr!("image du texte : {error}", error = .0))]
+    Picture(String),
     #[error("{}", tr!("extrait : {error}", error = .0))]
     Sample(String),
     #[error("{}", tr!("thème inconnu : {error}", error = .0))]

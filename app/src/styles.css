@@ -168,7 +168,7 @@ body.dragging #workspace { outline: 3px dashed var(--accent); outline-offset: -1
   border-bottom: none;
   border-radius: 6px 6px 0 0;
 }
-.format-bar button { padding: 4px 9px; font-size: 0.86rem; white-space: nowrap; }
+.format-bar button { padding: 4px 6px; font-size: 0.86rem; white-space: nowrap; }
 .format-bar button.active { background: var(--select); border-color: var(--muted); }
 .format-bar .sc { font-variant: small-caps; }
 .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
@@ -177,6 +177,15 @@ button.icon { padding: 4px 9px; font-size: 1.05rem; line-height: 1; }
 #editor-mount .manuscript { border-radius: 0 0 4px 4px; min-height: 60vh; outline: none; }
 .manuscript hr.scene { border: none; margin: 1em 0; text-align: center; height: 1.4em; }
 .manuscript hr.scene::after { content: "*  *  *"; letter-spacing: 0.5em; color: var(--muted); }
+.manuscript figure { margin: 1em 0; text-align: center; cursor: default; }
+.manuscript figure img { display: block; width: var(--w); max-height: 70vh; object-fit: contain; margin: 0 auto; min-height: 1.5em; }
+.manuscript figure.full-page { padding: 8px; border: 1px dashed var(--line); }
+.manuscript figure figcaption { margin-top: 0.5em; font-size: 0.86em; font-style: italic; }
+.manuscript figure .missing { display: block; color: #a33; font-size: 0.86rem; }
+.manuscript figure.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 3px; }
+.im-top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+#im-preview { max-width: 200px; max-height: 150px; min-height: 40px; border: 1px solid var(--line); }
+#im-width { width: 100%; }
 .manuscript hr.scene.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 2px; }
 .manuscript blockquote { margin: 0.8em 1.5em; font-size: 0.95em; }
 .manuscript h3 + p, .manuscript hr + p, .manuscript blockquote + p { text-indent: 0; }

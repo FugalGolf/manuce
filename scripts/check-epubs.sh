@@ -16,6 +16,10 @@ jar="$(python3 -c 'import epubcheck, os; print(os.path.join(os.path.dirname(epub
 cp "$root/exemples/manuscrit-exemple.docx" "$root/exemples/sample-manuscript.md" "$out/"
 "$manuce" build "$out/manuscrit-exemple.docx" --epub --auteur "Camille Martin" --boutique toutes
 "$manuce" build "$out/sample-manuscript.md" --epub
+# Un livre illustré : image décrite et légendée, puis image sans description.
+cp "$root/docs/images/cover-fr.png" "$out/carte.png"
+printf '%s\n\n' '# Chapitre 1' '![La carte](carte.png "Les îles")' 'Il pleuvait.' '![](carte.png)' > "$out/illustre.md"
+"$manuce" build "$out/illustre.md" --epub --titre "Les îles" --auteur "Camille Martin"
 
 status=0
 for epub in "$out"/*.epub; do

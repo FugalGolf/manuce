@@ -4,6 +4,8 @@
 //! compte pour un livre : titres, paragraphes, italique, gras, petites
 //! capitales, alignement centré, retours à la ligne et citations. Les
 //! modifications suivies sont acceptées (le texte supprimé est ignoré).
+//! Les images restent dans le document : le livre note où les trouver
+//! (`#word/media/image1.png`, voir [`crate::images`]).
 
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
@@ -12,10 +14,14 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use super::structure::{RawKind, RawPara, build_book, clean_inlines};
 use crate::Error;
-use crate::model::{Align, Book, Inline, Link, Metadata, primary_language};
+use crate::model::{Align, Book, Inline, Link, Metadata, Picture, plain_text, primary_language};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const WP: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 
 fn is_w(node: &Node, name: &str) -> bool {
     node.is_element() && node.tag_name().namespace() == Some(W) && node.tag_name().name() == name
@@ -156,6 +162,9 @@ impl Styles {
                     return RawKind::Heading(n);
                 }
             }
+            if matches!(name, "caption" | "légende") {
+                return RawKind::Caption;
+            }
             if matches!(name, "quote" | "intense quote" | "block text" | "citation" | "citation intense") {
                 return RawKind::Quote;
             }
@@ -191,6 +200,10 @@ struct Ctx<'a> {
     /// Notes de bas de page et de fin : identifiant Word → texte.
     footnotes: HashMap<String, Vec<Inline>>,
     endnotes: HashMap<String, Vec<Inline>>,
+    /// Images du document : `rId` → image prête à placer.
+    images: HashMap<String, Picture>,
+    /// Largeur du texte dans le document (en EMU, l'unité des images de Word).
+    text_width: f64,
 }
 
 /// Lit les notes (`word/footnotes.xml` ou `word/endnotes.xml`, balise
@@ -228,6 +241,64 @@ fn parse_rels(xml: &str) -> Result<HashMap<String, String>, Error> {
         .collect())
 }
 
+/// Les images liées au document, avec leur empreinte.
+fn parse_images(xml: &str, zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Result<HashMap<String, Picture>, Error> {
+    let doc = parse_xml(xml)?;
+    let mut out = HashMap::new();
+    for n in doc.descendants().filter(|n| n.tag_name().name() == "Relationship") {
+        let is_image = n.attribute("Type").is_some_and(|t| t.ends_with("/image"));
+        if !is_image || n.attribute("TargetMode") == Some("External") {
+            continue;
+        }
+        let (Some(id), Some(target)) = (n.attribute("Id"), n.attribute("Target")) else { continue };
+        // Relatif au dossier « word », sauf s'il commence par « / ».
+        let entry = target.strip_prefix('/').map_or_else(|| format!("word/{target}"), str::to_string);
+        let mut data = Vec::new();
+        if let Ok(mut file) = zip.by_name(&entry) {
+            file.read_to_end(&mut data)?;
+        }
+        let mut picture = Picture::new(format!("#{entry}"));
+        picture.digest = Some(crate::reimport::fnv1a32(&data));
+        out.insert(id.to_string(), picture);
+    }
+    Ok(out)
+}
+
+/// Largeur du texte (page moins marges) de la première section du document, en EMU.
+fn text_width(body: Node) -> f64 {
+    const EMU_PER_TWIP: f64 = 635.0;
+    let section = body.descendants().find(|n| is_w(n, "sectPr"));
+    let get = |tag: &str, name: &str| -> Option<f64> { child(section?, tag)?.attribute((W, name))?.parse().ok() };
+    let page = get("pgSz", "w").unwrap_or(11906.0);
+    let margins = get("pgMar", "left").unwrap_or(1417.0) + get("pgMar", "right").unwrap_or(1417.0);
+    (page - margins).max(1000.0) * EMU_PER_TWIP
+}
+
+/// Les images d'un dessin Word (`w:drawing`) ou d'un ancien format (`w:pict`).
+fn drawing_images(node: Node, ctx: &Ctx) -> Vec<Picture> {
+    let text = |s: Option<&str>| s.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let frame = node.descendants().find(|n| n.has_tag_name((WP, "docPr")));
+    let alt = text(frame.and_then(|n| n.attribute("descr")));
+    let extent = node.descendants().find(|n| n.has_tag_name((WP, "extent")));
+    let width = extent.and_then(|n| n.attribute("cx")).and_then(|v| v.parse::<f64>().ok());
+    node.descendants()
+        .filter_map(|n| match n.tag_name().name() {
+            "blip" if n.tag_name().namespace() == Some(A) => n.attribute((REL, "embed")),
+            "imagedata" => n.attribute((REL, "id")),
+            _ => None,
+        })
+        .filter_map(|id| ctx.images.get(id))
+        .map(|picture| {
+            let mut picture = picture.clone();
+            picture.alt.clone_from(&alt);
+            if let Some(cx) = width {
+                picture.width = (cx / ctx.text_width * 100.0).round().clamp(10.0, 100.0) as u8;
+            }
+            picture
+        })
+        .collect()
+}
+
 /// L'adresse d'une instruction de champ `HYPERLINK "https://…"` (sans `\l`, lien interne).
 fn hyperlink_instr(instr: &str) -> Option<String> {
     let rest = instr.trim().strip_prefix("HYPERLINK")?.trim();
@@ -255,11 +326,27 @@ struct RunCollector {
     link: Option<Link>,
     /// Champs Word ouverts : instruction, et s'ils ont posé un lien.
     fields: Vec<(String, bool)>,
+    /// Images rencontrées avant le texte du paragraphe, et ensuite.
+    images_before: Vec<Picture>,
+    images_after: Vec<Picture>,
 }
 
 impl RunCollector {
     fn new() -> RunCollector {
-        RunCollector { inlines: Vec::new(), link: None, fields: Vec::new() }
+        RunCollector {
+            inlines: Vec::new(),
+            link: None,
+            fields: Vec::new(),
+            images_before: Vec::new(),
+            images_after: Vec::new(),
+        }
+    }
+
+    /// Dans Manuce, une image est un bloc : celle qui se trouve au milieu d'un
+    /// paragraphe est placée juste après lui.
+    fn push_images(&mut self, images: Vec<Picture>) {
+        let started = !plain_text(&self.inlines).trim().is_empty();
+        if started { &mut self.images_after } else { &mut self.images_before }.extend(images);
     }
 
     fn push_text(&mut self, text: &str, fmt: RunFormat) {
@@ -309,8 +396,22 @@ fn parse_run(run: Node, ctx: &Ctx, para_fmt: RunFormat, out: &mut RunCollector) 
     let char_style = rpr.and_then(|r| child(r, "rStyle")).and_then(val);
     let fmt = RunFormat::from_rpr(rpr).over(styles.run_format(char_style)).over(para_fmt);
     let mut text = String::new();
-    for n in run.children().filter(|n| n.is_element() && n.tag_name().namespace() == Some(W)) {
+    for n in run.children().filter(Node::is_element) {
+        // Contenu proposé en deux versions : la récente, sinon l'ancienne.
+        if n.tag_name().namespace() == Some(MC) && n.tag_name().name() == "AlternateContent" {
+            out.push_text(&std::mem::take(&mut text), fmt);
+            let found = n.children().map(|version| drawing_images(version, ctx)).find(|images| !images.is_empty());
+            out.push_images(found.unwrap_or_default());
+            continue;
+        }
+        if n.tag_name().namespace() != Some(W) {
+            continue;
+        }
         match n.tag_name().name() {
+            "drawing" | "pict" => {
+                out.push_text(&std::mem::take(&mut text), fmt);
+                out.push_images(drawing_images(n, ctx));
+            }
             "t" => text.push_str(n.text().unwrap_or("")),
             // Champs complexes : HYPERLINK "adresse" … texte affiché …
             "fldChar" => {
@@ -361,7 +462,8 @@ fn parse_run(run: Node, ctx: &Ctx, para_fmt: RunFormat, out: &mut RunCollector) 
     out.push_text(&text, fmt);
 }
 
-fn parse_paragraph(p: Node, ctx: &Ctx) -> RawPara {
+/// Un paragraphe, et les images qu'il contient.
+fn parse_paragraph(p: Node, ctx: &Ctx, out: &mut Vec<RawPara>) {
     let styles = ctx.styles;
     let ppr = child(p, "pPr");
     let style = ppr.and_then(|n| child(n, "pStyle")).and_then(val);
@@ -378,13 +480,19 @@ fn parse_paragraph(p: Node, ctx: &Ctx) -> RawPara {
     };
     let mut collector = RunCollector::new();
     walk_runs(p, ctx, para_fmt, &mut collector);
-    RawPara { kind, align, inlines: collector.inlines, scene_break: false }
+    if matches!(kind, RawKind::Heading(_) | RawKind::Title) {
+        // Une image dans un titre appartient à la section qu'il ouvre.
+        collector.images_after.splice(0..0, std::mem::take(&mut collector.images_before));
+    }
+    out.extend(collector.images_before.into_iter().map(RawPara::image));
+    out.push(RawPara { align, ..RawPara::new(kind, collector.inlines) });
+    out.extend(collector.images_after.into_iter().map(RawPara::image));
 }
 
 fn collect_paragraphs(node: Node, ctx: &Ctx, out: &mut Vec<RawPara>) {
     for n in node.children().filter(|n| n.is_element() && n.tag_name().namespace() == Some(W)) {
         match n.tag_name().name() {
-            "p" => out.push(parse_paragraph(n, ctx)),
+            "p" => parse_paragraph(n, ctx, out),
             "tbl" | "tr" | "tc" | "sdt" | "sdtContent" | "customXml" | "ins" | "smartTag" => {
                 collect_paragraphs(n, ctx, out)
             }
@@ -470,7 +578,14 @@ pub fn import_docx(bytes: &[u8]) -> Result<Book, Error> {
             Some(xml) => parse_rels(&xml)?,
             None => HashMap::new(),
         };
-        Ok(Ctx { styles: &styles, rels, footnotes: HashMap::new(), endnotes: HashMap::new() })
+        Ok(Ctx {
+            styles: &styles,
+            rels,
+            footnotes: HashMap::new(),
+            endnotes: HashMap::new(),
+            images: HashMap::new(),
+            text_width: text_width(body),
+        })
     };
     let footnotes = match read_entry(&mut zip, "word/footnotes.xml")? {
         Some(xml) => parse_notes(&xml, "footnote", &note_ctx("word/_rels/footnotes.xml.rels", &mut zip)?)?,
@@ -480,7 +595,11 @@ pub fn import_docx(bytes: &[u8]) -> Result<Book, Error> {
         Some(xml) => parse_notes(&xml, "endnote", &note_ctx("word/_rels/endnotes.xml.rels", &mut zip)?)?,
         None => HashMap::new(),
     };
-    let ctx = Ctx { styles: &styles, rels, footnotes, endnotes };
+    let images = match read_entry(&mut zip, "word/_rels/document.xml.rels")? {
+        Some(xml) => parse_images(&xml, &mut zip)?,
+        None => HashMap::new(),
+    };
+    let ctx = Ctx { styles: &styles, rels, footnotes, endnotes, images, text_width: text_width(body) };
     let mut paras = Vec::new();
     collect_paragraphs(body, &ctx, &mut paras);
 

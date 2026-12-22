@@ -455,6 +455,16 @@ pub struct Chapter {
     pub origin: Option<Origin>,
 }
 
+impl Chapter {
+    /// Section sans titre faite d'images seules : une carte, un frontispice.
+    pub fn is_plate(&self) -> bool {
+        self.title.as_deref().is_none_or(|t| t.trim().is_empty())
+            && !(self.numbered && self.kind.can_be_numbered())
+            && !self.blocks.is_empty()
+            && self.blocks.iter().all(|b| matches!(b, Block::Image(_)))
+    }
+}
+
 /// Rôle d'une section dans le livre. Le thème l'utilise pour choisir la mise en page.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -540,6 +550,47 @@ pub enum Block {
     SceneBreak,
     /// Citation en retrait.
     Quote { inlines: Vec<Inline> },
+    /// Image : illustration, carte, schéma…
+    Image(Picture),
+}
+
+fn full_width() -> u8 {
+    100
+}
+
+fn is_full_width(w: &u8) -> bool {
+    *w == 100
+}
+
+/// Une image placée dans le texte.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Picture {
+    /// Fichier JPEG ou PNG. Une image qui vient d'être importée est encore
+    /// dans son document Word (`manuscrit.docx#word/media/image1.png`) ; elle
+    /// est rangée à côté du projet à l'enregistrement (voir [`crate::images::gather`]).
+    pub path: String,
+    /// Description pour les lecteurs qui ne voient pas l'image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<String>,
+    /// Légende affichée sous l'image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// Largeur, en pourcentage de celle du texte (10 à 100).
+    #[serde(default = "full_width", skip_serializing_if = "is_full_width")]
+    pub width: u8,
+    /// Occupe une page entière du livre imprimé (carte, planche).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub full_page: bool,
+    /// Empreinte du fichier importé : le réimport reconnaît ainsi une image
+    /// changée dans le manuscrit, même si elle garde le même nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
+}
+
+impl Picture {
+    pub fn new(path: impl Into<String>) -> Picture {
+        Picture { path: path.into(), alt: None, caption: None, width: 100, full_page: false, digest: None }
+    }
 }
 
 impl Block {
@@ -552,7 +603,7 @@ impl Block {
             Block::Paragraph { inlines, .. } | Block::Heading { inlines, .. } | Block::Quote { inlines } => {
                 Some(inlines)
             }
-            Block::SceneBreak => None,
+            Block::SceneBreak | Block::Image(_) => None,
         }
     }
 
@@ -561,7 +612,7 @@ impl Block {
             Block::Paragraph { inlines, .. } | Block::Heading { inlines, .. } | Block::Quote { inlines } => {
                 Some(inlines)
             }
-            Block::SceneBreak => None,
+            Block::SceneBreak | Block::Image(_) => None,
         }
     }
 
@@ -714,6 +765,14 @@ impl Book {
         Ok(serde_json::to_string_pretty(self)?)
     }
 
+    /// Les images placées dans le texte.
+    pub fn pictures_mut(&mut self) -> impl Iterator<Item = &mut Picture> {
+        self.chapters.iter_mut().flat_map(|c| c.blocks.iter_mut()).filter_map(|b| match b {
+            Block::Image(p) => Some(p),
+            _ => None,
+        })
+    }
+
     /// Ouvre un projet. Les chemins enregistrés relativement au projet
     /// (image de couverture, manuscrit) redeviennent absolus.
     pub fn load(path: impl AsRef<Path>) -> Result<Book, Error> {
@@ -736,6 +795,7 @@ impl Book {
             if let Some(source) = book.source.as_mut() {
                 resolve(&mut source.path);
             }
+            book.pictures_mut().for_each(|p| resolve(&mut p.path));
         }
         Ok(book)
     }
@@ -758,6 +818,7 @@ impl Book {
             if let Some(source) = book.source.as_mut() {
                 relativize(&mut source.path);
             }
+            book.pictures_mut().for_each(|p| relativize(&mut p.path));
         }
         std::fs::write(path, book.to_json()?)?;
         Ok(())

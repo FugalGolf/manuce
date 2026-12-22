@@ -1,7 +1,7 @@
 // Éditeur de texte d'un chapitre, construit sur ProseMirror.
 //
 // Le schéma correspond exactement aux blocs du modèle Manuce (voir types.ts) :
-// paragraphe (avec alignement), intertitre, citation, saut de scène, et les
+// paragraphe (avec alignement), intertitre, citation, saut de scène, image, et les
 // marques italique, gras, petites capitales. Ce qu'on colle depuis Word ou
 // une page web est ramené à ce schéma : impossible d'introduire une mise en
 // forme que le livre ne saurait pas composer.
@@ -25,7 +25,9 @@ import {
 } from "prosemirror-state";
 import { StepMap } from "prosemirror-transform";
 import { Decoration, DecorationSet, EditorView, type NodeView } from "prosemirror-view";
-import type { Align, Block, Inline, Link } from "./types";
+import { api } from "./api";
+import { t } from "./i18n";
+import type { Align, Block, Inline, Link, Picture } from "./types";
 
 function alignOf(dom: HTMLElement): Align {
   const a = (dom.getAttribute("align") || dom.style.textAlign || dom.className || "").toLowerCase();
@@ -65,6 +67,29 @@ export const schema = new Schema({
       selectable: true,
       parseDOM: [{ tag: "hr" }],
       toDOM: () => ["hr", { class: "scene" }],
+    },
+    // Image du texte (voir PictureView). Une image collée depuis une page web
+    // est ignorée : seules celles de Manuce, copiées ou déplacées, sont reprises.
+    image: {
+      group: "block",
+      atom: true,
+      selectable: true,
+      draggable: true,
+      attrs: { picture: {} },
+      parseDOM: [
+        {
+          tag: "figure[data-picture]",
+          getAttrs: (dom) => {
+            try {
+              const picture = JSON.parse((dom as HTMLElement).dataset.picture!) as Picture;
+              return typeof picture?.path === "string" && { picture };
+            } catch {
+              return false;
+            }
+          },
+        },
+      ],
+      toDOM: (node) => ["figure", { "data-picture": JSON.stringify(node.attrs.picture) }],
     },
     text: { group: "inline" },
     hard_break: {
@@ -173,6 +198,10 @@ export function blocksToDoc(blocks: Block[]): PMNode {
         return N.quote.create(null, inlinesToNodes(b.inlines));
       case "scene_break":
         return N.scene_break.create();
+      case "image": {
+        const { type: _, ...picture } = b;
+        return N.image.create({ picture });
+      }
     }
   });
   if (nodes.length === 0) nodes.push(N.paragraph.create());
@@ -231,6 +260,8 @@ export function docToBlocks(doc: PMNode): Block[] {
       blocks.push({ type: "quote", inlines: nodeInlines(node) });
     } else if (node.type === N.scene_break) {
       blocks.push({ type: "scene_break" });
+    } else if (node.type === N.image) {
+      blocks.push({ type: "image", ...(node.attrs.picture as Picture) });
     }
   });
   return blocks;
@@ -401,6 +432,78 @@ export interface EditorHooks {
   redo(): void;
   /** ⌘K : créer ou modifier un lien. */
   link?(): void;
+  /** Double-clic sur une image : ses réglages. */
+  picture?(): void;
+}
+
+// --- Images ---------------------------------------------------------------------------
+
+/** Images déjà lues : l'éditeur est reconstruit à chaque changement de chapitre. */
+const loaded = new Map<string, Promise<string>>();
+
+export function loadPicture(path: string): Promise<string> {
+  let data = loaded.get(path);
+  if (!data) {
+    if (loaded.size >= 40) loaded.delete(loaded.keys().next().value!);
+    data = api.imageData(path);
+    loaded.set(path, data);
+    // Un fichier absent peut revenir (disque externe) : on réessaiera.
+    data.catch(() => loaded.delete(path));
+  }
+  return data;
+}
+
+class PictureView implements NodeView {
+  dom: HTMLElement;
+  private path = "";
+
+  constructor(private node: PMNode) {
+    this.dom = document.createElement("figure");
+    this.render();
+  }
+
+  private render() {
+    const p = this.node.attrs.picture as Picture;
+    this.dom.title = t("Double-cliquez pour régler l’image");
+    this.dom.classList.toggle("full-page", !!p.full_page);
+    this.dom.style.setProperty("--w", `${p.full_page ? 100 : (p.width ?? 100)}%`);
+    const img = this.dom.querySelector("img") ?? this.dom.appendChild(document.createElement("img"));
+    img.alt = p.alt ?? "";
+    img.draggable = false;
+    if (p.path !== this.path) {
+      this.path = p.path;
+      this.dom.querySelector(".missing")?.remove();
+      loadPicture(p.path).then(
+        (src) => {
+          if (this.path === p.path) img.src = src;
+        },
+        (error) => {
+          if (this.path !== p.path) return;
+          img.removeAttribute("src");
+          const note = document.createElement("span");
+          note.className = "missing";
+          note.textContent = String(error);
+          img.after(note);
+        },
+      );
+    }
+    let caption = this.dom.querySelector("figcaption");
+    if (p.caption) {
+      caption ??= this.dom.appendChild(document.createElement("figcaption"));
+      caption.textContent = p.caption;
+    } else caption?.remove();
+  }
+
+  update(node: PMNode) {
+    if (node.type !== N.image) return false;
+    this.node = node;
+    this.render();
+    return true;
+  }
+
+  ignoreMutation() {
+    return true;
+  }
 }
 
 // --- Notes ----------------------------------------------------------------------------
@@ -565,9 +668,14 @@ export class ChapterEditor {
       attributes: { spellcheck: "true", class: "manuscript" },
       nodeViews: {
         footnote: (node, view, getPos) => new FootnoteView(node, view, getPos, this.hooks),
+        image: (node) => new PictureView(node),
       },
-      // Un double-clic sur un lien l'ouvre en modification.
-      handleDoubleClickOn: (_view, _pos, _node, _nodePos, event) => {
+      // Un double-clic sur un lien ou une image l'ouvre en modification.
+      handleDoubleClickOn: (_view, _pos, node, _nodePos, event) => {
+        if (node.type === N.image) {
+          this.hooks.picture?.();
+          return true;
+        }
         if ((event.target as HTMLElement).closest("a.link")) {
           this.hooks.link?.();
           return true;
@@ -655,6 +763,51 @@ export class ChapterEditor {
     if (href) tr = tr.addMark(from, to, M.link.create({ href }));
     this.view.dispatch(tr);
     this.view.focus();
+  }
+
+  /** L'image sélectionnée, s'il y en a une. */
+  selectedPicture(): Picture | null {
+    const selection = this.view.state.selection;
+    return selection instanceof NodeSelection && selection.node.type === N.image
+      ? (selection.node.attrs.picture as Picture)
+      : null;
+  }
+
+  /** Remplace les réglages de l'image sélectionnée. */
+  setPicture(picture: Picture) {
+    if (!this.selectedPicture()) return;
+    const { state } = this.view;
+    const tr = state.tr.setNodeMarkup(state.selection.from, undefined, { picture });
+    this.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, state.selection.from)));
+  }
+
+  /** Insère une image après le paragraphe du curseur (sans le couper), et la sélectionne. */
+  insertPicture(picture: Picture) {
+    const { state } = this.view;
+    const index = Math.min(this.currentBlockIndex(), state.doc.childCount - 1);
+    const block = state.doc.child(index);
+    const start = blockStart(state.doc, index);
+    const end = start + block.nodeSize;
+    const empty = block.isTextblock && block.content.size === 0;
+    const nodes = [N.image.create({ picture })];
+    // De quoi continuer à écrire après une image posée en fin de section.
+    if (end === state.doc.content.size) nodes.push(N.paragraph.create());
+    const at = empty ? start : end;
+    const tr = state.tr.replaceWith(at, end, nodes);
+    this.view.dispatch(tr.setSelection(NodeSelection.create(tr.doc, at)).scrollIntoView());
+  }
+
+  /**
+   * Met à jour les images sans que ce soit une modification du livre : leur
+   * fichier a été rangé à côté du projet, par exemple.
+   */
+  syncPictures(change: (picture: Picture) => Picture) {
+    const { state } = this.view;
+    const tr = state.tr;
+    state.doc.forEach((node, pos) => {
+      if (node.type === N.image) tr.setNodeAttribute(pos, "picture", change(node.attrs.picture as Picture));
+    });
+    if (tr.docChanged) this.view.updateState(state.apply(tr));
   }
 
   /**

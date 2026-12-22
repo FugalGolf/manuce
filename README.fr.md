@@ -64,6 +64,8 @@ fichiers restent sur votre ordinateur.
 **Publier**
 - EPUB 3 validé par EPUBCheck, avec table des matières, métadonnées
   d'accessibilité et compatibilité Kindle ; les notes s'ouvrent en fenêtre.
+- **Images dans le texte** : cartes, dessins et photos, importés de Word ou ajoutés
+  dans l'application, avec légende, description, largeur au choix ou pleine page.
 - **Liens boutiques** : un même lien « Lisez le tome 2 » pointe vers Amazon
   dans l'EPUB pour Kindle, vers Kobo dans l'EPUB pour Kobo… un EPUB par
   boutique en un seul export.

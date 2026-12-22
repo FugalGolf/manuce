@@ -188,8 +188,9 @@ fn print_info(book: &Book) {
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Import { manuscrit, output } => {
-            let book = load(&manuscrit)?;
+            let mut book = load(&manuscrit)?;
             let out = output.unwrap_or_else(|| manuscrit.with_extension("manuce"));
+            manuce_core::images::gather(&mut book, &out);
             book.save(&out)?;
             print_info(&book);
             println!("\nProjet enregistré : {}", out.display());
@@ -288,6 +289,7 @@ fn main() -> Result<()> {
             println!("Word : {}", path.display());
             if reference {
                 manuce_core::export::docx::adopt_as_manuscript(&mut book, &path)?;
+                manuce_core::images::gather(&mut book, &projet);
                 book.save(&projet)?;
                 println!(
                     "C'est désormais le manuscrit du projet : `manuce reimport {}` appliquera les corrections.",
@@ -303,7 +305,7 @@ fn main() -> Result<()> {
                     &old.source.as_ref().context("ce projet ne connaît pas son manuscrit : précisez --manuscrit")?.path,
                 ),
             };
-            let (book, report) = manuce_core::reimport::reimport_file(&old, &path)?;
+            let (mut book, report) = manuce_core::reimport::reimport_file(&old, &path)?;
             let list = |title: &str, items: &[String]| {
                 if !items.is_empty() {
                     println!("{title} ({}) : {}", items.len(), items.join(", "));
@@ -320,6 +322,7 @@ fn main() -> Result<()> {
             if simulation {
                 println!("\nSimulation : rien n'a été enregistré.");
             } else {
+                manuce_core::images::gather(&mut book, &projet);
                 book.save(&projet)?;
                 println!("\nProjet mis à jour : {}", projet.display());
             }

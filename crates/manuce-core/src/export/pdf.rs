@@ -167,9 +167,11 @@ pub(crate) fn compile_typst(
 }
 
 fn typeset(data: &RenderData, theme: &Theme) -> Result<(PagedDocument, Vec<String>), Error> {
+    let mut files = vec![("/book.json".to_string(), serde_json::to_vec(data)?)];
+    files.extend(data.images.iter().map(|i| (format!("/{}", i.name), i.data.clone())));
     compile_typst(
         &[("/main.typ", MAIN_TYP), ("/theme.typ", theme.print_typ), ("/base.typ", BASE_TYP)],
-        vec![("/book.json", serde_json::to_vec(data)?)],
+        files.iter_mut().map(|(name, bytes)| (name.as_str(), std::mem::take(bytes))).collect(),
     )
 }
 
@@ -186,14 +188,20 @@ pub(crate) fn pdf_bytes(document: &PagedDocument, identifier: &str) -> Result<Ve
 
 /// Compose l'intérieur sans produire de fichier : nombre de pages, marges, avertissements.
 pub fn print_report(book: &Book) -> Result<PrintReport, Error> {
-    Ok(compose(book)?.1)
+    Ok(compose(book, false)?.1)
 }
 
 /// Compose le livre en ajustant la marge intérieure au nombre de pages
 /// (règles d'Amazon KDP, qui conviennent aussi aux autres imprimeurs).
-fn compose(book: &Book) -> Result<(PagedDocument, PrintReport), Error> {
+///
+/// `strict` : une image illisible est une erreur (export), et non un simple
+/// avertissement (aperçu, contrôle).
+fn compose(book: &Book, strict: bool) -> Result<(PagedDocument, PrintReport), Error> {
     let theme = themes::get(&book.settings.theme)?;
     let mut data = prepare(book, Target::Print)?;
+    if strict {
+        data.require_images()?;
+    }
     let (mut document, mut typst_warnings) = typeset(&data, theme)?;
 
     let required = kdp_min_inner_mm(document.pages().len());
@@ -216,6 +224,9 @@ fn compose(book: &Book) -> Result<(PagedDocument, PrintReport), Error> {
             pages = pages
         ));
     }
+    warnings.extend(
+        data.missing_images.iter().map(|reason| crate::tr!("Image laissée de côté : {reason}", reason = reason)),
+    );
     warnings.extend(typst_warnings.iter().cloned());
 
     let report = PrintReport {
@@ -231,14 +242,14 @@ fn compose(book: &Book) -> Result<(PagedDocument, PrintReport), Error> {
 
 /// Produit le PDF imprimable.
 pub fn export_pdf(book: &Book) -> Result<PrintOutput, Error> {
-    let (document, report) = compose(book)?;
+    let (document, report) = compose(book, true)?;
     let pdf = pdf_bytes(&document, &book.metadata.identifier)?;
     Ok(PrintOutput { pdf, report })
 }
 
 /// Aperçu : les premières pages en SVG.
 pub fn preview_svg(book: &Book, first_page: usize, count: usize) -> Result<(Vec<String>, PrintReport), Error> {
-    let (document, report) = compose(book)?;
+    let (document, report) = compose(book, false)?;
     let options = typst_svg::SvgOptions::default();
     let pages = document.pages().iter().skip(first_page).take(count).map(|p| typst_svg::svg(p, &options)).collect();
     Ok((pages, report))

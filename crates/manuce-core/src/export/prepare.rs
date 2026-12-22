@@ -5,10 +5,13 @@
 //! traduits, pages de copyright rédigées, marges calculées. Le thème
 //! imprimé reçoit exactement cette structure en JSON (voir `docs/FORMAT.md`).
 
+use std::collections::HashMap;
+
 use chrono::Datelike;
 use serde::Serialize;
 
 use crate::Error;
+use crate::images::{ImageInfo, read_image};
 use crate::model::{
     Block, Book, ChapterKind, Inline, Link, SceneBreakStyle, Store, primary_language, region, section_numbers,
 };
@@ -40,6 +43,34 @@ pub struct RenderData {
     pub font: Option<&'static str>,
     /// Le livre est divisé en parties.
     pub has_parts: bool,
+    /// Images du texte, une fois chacune. Les blocs les désignent par leur nom.
+    #[serde(skip)]
+    pub images: Vec<RenderImage>,
+    /// Images qu'on n'a pas pu lire, laissées de côté (avec la raison).
+    #[serde(skip)]
+    pub missing_images: Vec<String>,
+    /// Toutes les images ont une description.
+    #[serde(skip)]
+    pub images_described: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderImage {
+    /// Nom dans l'EPUB et pour Typst : `images/img-001.jpg`.
+    pub name: String,
+    pub data: Vec<u8>,
+    pub info: ImageInfo,
+}
+
+impl RenderData {
+    /// À l'export, une image manquante arrête tout : un livre ne doit pas
+    /// partir à l'impression sans sa carte. (L'aperçu, lui, s'en passe.)
+    pub fn require_images(&self) -> Result<(), Error> {
+        match self.missing_images.first() {
+            None => Ok(()),
+            Some(reason) => Err(Error::Picture(reason.clone())),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -212,6 +243,26 @@ pub fn labels_for(lang: &str) -> Labels {
         _ => "Livre entièrement textuel, avec table des matières et titres structurés.",
     };
     Labels { cover: cover.into(), accessibility: accessibility.into(), ..labels }
+}
+
+/// Résumé d'accessibilité d'un livre illustré.
+fn illustrated_accessibility(lang: &str, described: bool) -> &'static str {
+    match (primary_language(lang).as_str(), described) {
+        ("en", true) => "Book with a table of contents, structured headings and described images.",
+        ("en", false) => {
+            "Book with a table of contents and structured headings. Some images do not have a description."
+        }
+        ("de", true) => "Buch mit Inhaltsverzeichnis, strukturierten Überschriften und beschriebenen Bildern.",
+        ("de", false) => {
+            "Buch mit Inhaltsverzeichnis und strukturierten Überschriften. Einige Bilder haben keine Beschreibung."
+        }
+        ("es", true) => "Libro con índice, títulos estructurados e imágenes descritas.",
+        ("es", false) => "Libro con índice y títulos estructurados. Algunas imágenes no tienen descripción.",
+        ("it", true) => "Libro con indice, titoli strutturati e immagini descritte.",
+        ("it", false) => "Libro con indice e titoli strutturati. Alcune immagini non hanno una descrizione.",
+        (_, true) => "Livre avec table des matières, titres structurés et images décrites.",
+        (_, false) => "Livre avec table des matières et titres structurés. Certaines images n'ont pas de description.",
+    }
 }
 
 /// Le libellé d'une section numérotée : « Chapitre 3 », « Première partie ».
@@ -444,6 +495,12 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| typography::apply_str(s, &typo))
     };
 
+    let mut images: Vec<RenderImage> = Vec::new();
+    // Chemin → nom dans le livre (`None` : illisible).
+    let mut image_names: HashMap<String, Option<String>> = HashMap::new();
+    let mut missing_images = Vec::new();
+    let mut images_described = true;
+
     let mut in_part = false;
     let mut rendered: Vec<RenderChapter> = Vec::with_capacity(book.chapters.len());
     for (ch, num) in book.chapters.iter().zip(section_numbers(&book.chapters)) {
@@ -454,9 +511,30 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         let mut blocks: Vec<Block> = ch
             .blocks
             .iter()
-            .filter(|b| matches!(b, Block::SceneBreak) || !b.plain_text().trim().is_empty())
+            .filter(|b| matches!(b, Block::SceneBreak | Block::Image(_)) || !b.plain_text().trim().is_empty())
             .cloned()
             .collect();
+        blocks.retain_mut(|block| {
+            let Block::Image(picture) = block else { return true };
+            let name = image_names.entry(picture.path.clone()).or_insert_with(|| match read_image(&picture.path) {
+                Ok((data, info)) => {
+                    let name = format!("images/img-{:03}.{}", images.len() + 1, info.format.extension());
+                    images.push(RenderImage { name: name.clone(), data, info });
+                    Some(name)
+                }
+                Err(reason) => {
+                    missing_images.push(reason);
+                    None
+                }
+            });
+            let Some(name) = name else { return false };
+            picture.path.clone_from(name);
+            picture.alt = opt(&picture.alt);
+            picture.caption = opt(&picture.caption);
+            picture.width = picture.width.clamp(10, 100);
+            images_described &= picture.alt.is_some();
+            true
+        });
         // Un changement de scène n'a de sens qu'entre deux passages de texte.
         blocks.dedup_by(|a, b| matches!((a, b), (Block::SceneBreak, Block::SceneBreak)));
         while matches!(blocks.first(), Some(Block::SceneBreak)) {
@@ -474,7 +552,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         let mut drop_cap = false;
         if !ch.kind.is_ornamental()
             && ch.kind != ChapterKind::Part
-            && let Some(Block::Paragraph { inlines, align }) = blocks.first_mut()
+            && let Some(Block::Paragraph { inlines, align }) = blocks.iter_mut().find(|b| !matches!(b, Block::Image(_)))
         {
             add_lead(inlines);
             drop_cap = book.settings.drop_cap.lines() > 0
@@ -503,8 +581,18 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
     let chapters = rendered.split_off(lead_len);
     let lead = rendered;
     let mut chapters = chapters;
-    if let Some(first) = chapters.first_mut() {
+    // Une carte placée avant le premier chapitre ne prend pas la page 1.
+    let is_plate = |c: &RenderChapter| {
+        c.title.is_none() && c.label.is_none() && c.blocks.iter().all(|b| matches!(b, Block::Image(_)))
+    };
+    let first = chapters.iter().position(|c| !is_plate(c)).unwrap_or(0);
+    if let Some(first) = chapters.get_mut(first) {
         first.first_body = true;
+    }
+
+    let mut labels = labels;
+    if !images.is_empty() {
+        labels.accessibility = illustrated_accessibility(&m.language, images_described).to_string();
     }
 
     let pages = &book.settings.pages;
@@ -551,6 +639,9 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         drop_cap_lines: book.settings.drop_cap.lines(),
         font: book.settings.font.as_deref().and_then(themes::font).map(|f| f.family),
         has_parts: book.chapters.iter().any(|c| c.kind == ChapterKind::Part),
+        images,
+        missing_images,
+        images_described,
     })
 }
 

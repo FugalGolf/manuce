@@ -24,11 +24,11 @@ use serde::Serialize;
 
 use crate::Error;
 use crate::import::structure::{classify_title, fold};
-use crate::model::{Align, Block, Book, Chapter, ChapterKind, Inline, Origin, Signature, plain_text};
+use crate::model::{Align, Block, Book, Chapter, ChapterKind, Inline, Origin, Picture, Signature, plain_text};
 
 // --- Empreintes et signatures ----------------------------------------------------
 
-fn fnv1a32(bytes: &[u8]) -> String {
+pub(crate) fn fnv1a32(bytes: &[u8]) -> String {
     let mut h: u32 = 0x811c_9dc5;
     for b in bytes {
         h ^= u32::from(*b);
@@ -73,6 +73,15 @@ pub fn fingerprint(blocks: &[Block]) -> String {
         }
         match block {
             Block::SceneBreak => s.push_str("* * *"),
+            // Ce qui vient du manuscrit : l'image elle-même et sa légende. Pas le
+            // chemin, qui change quand l'image est rangée à côté du projet, ni ce
+            // qui se règle dans Manuce (largeur, page entière, description).
+            Block::Image(p) => {
+                s.push('\u{7}');
+                s.push_str(p.digest.as_deref().unwrap_or_default());
+                s.push('|');
+                s.push_str(p.caption.as_deref().unwrap_or_default());
+            }
             Block::Paragraph { inlines, align } => {
                 match align {
                     Align::Justify => {}
@@ -206,6 +215,31 @@ struct Entry {
     chapter: Chapter,
     /// Section de l'ancien projet dont celle-ci prend la suite.
     old: Option<usize>,
+}
+
+/// Largeur, page entière, description et légende réglées dans Manuce : on les
+/// rend aux images du manuscrit, reconnues à leur empreinte (dans l'ordre, si
+/// la même image sert plusieurs fois).
+fn keep_picture_settings<'a>(old: &Book, blocks: impl Iterator<Item = &'a mut Block>) {
+    let mut known: Vec<&Picture> = old
+        .chapters
+        .iter()
+        .flat_map(|c| &c.blocks)
+        .filter_map(|b| if let Block::Image(p) = b { Some(p) } else { None })
+        .filter(|p| p.digest.is_some())
+        .collect();
+    for block in blocks {
+        let Block::Image(p) = block else { continue };
+        let Some(k) = known.iter().position(|o| o.digest == p.digest) else { continue };
+        let o = known.remove(k);
+        p.width = o.width;
+        p.full_page = o.full_page;
+        p.alt = o.alt.clone().or(p.alt.take());
+        p.caption = p.caption.take().or_else(|| o.caption.clone());
+        if Path::new(&o.path).is_file() {
+            p.path.clone_from(&o.path);
+        }
+    }
 }
 
 /// Fusionne une nouvelle importation (`fresh`) dans le projet existant.
@@ -388,6 +422,9 @@ pub fn reimport(old: &Book, mut fresh: Book) -> (Book, ReimportReport) {
             }
         }
     }
+
+    // Les images retrouvées gardent ce qui a été réglé dans Manuce.
+    keep_picture_settings(old, out.iter_mut().flat_map(|e| e.chapter.blocks.iter_mut()));
 
     // 6. Rapport, et nouvelles empreintes (la version du manuscrit devient la référence).
     let used: HashSet<usize> = out.iter().filter_map(|e| e.old).collect();
@@ -688,5 +725,19 @@ mod tests {
         }];
         assert_eq!(fingerprint(&blocks), "5a49443f");
         assert_eq!(start_of(&blocks), "Il partit\u{FFFC} au matin.");
+    }
+
+    #[test]
+    fn fingerprint_with_pictures() {
+        // Même valeur dans app/src/origin.ts. La largeur, la description et le chemin ne comptent pas.
+        let mut p = Picture::new("a/carte.png");
+        p.digest = Some("a5c84020".into());
+        p.caption = Some("L'île".into());
+        let before = fingerprint(&[Block::paragraph("Fin."), Block::Image(p.clone())]);
+        p.path = "b/autre.png".into();
+        p.width = 50;
+        p.alt = Some("Une île".into());
+        assert_eq!(fingerprint(&[Block::paragraph("Fin."), Block::Image(p)]), before);
+        assert_eq!(before, "aaeeb78d");
     }
 }

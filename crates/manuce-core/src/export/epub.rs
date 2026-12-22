@@ -122,9 +122,23 @@ fn drop_cap_html(inlines: &[Inline], notes: &mut Notes) -> String {
 fn blocks_html(blocks: &[Block], data: &RenderData, drop: bool, notes: &mut Notes) -> String {
     let mut out = String::new();
     let mut first = true;
+    // La lettrine est au premier paragraphe, même après une image.
+    let opening = blocks.iter().position(|b| !matches!(b, Block::Image(_)));
     for (i, block) in blocks.iter().enumerate() {
         match block {
-            Block::Paragraph { inlines, .. } if drop && i == 0 => {
+            Block::Image(p) => {
+                let class = if p.full_page { "picture full-page" } else { "picture" };
+                let caption = p.caption.as_ref().map(|c| format!("\n<figcaption>{}</figcaption>", esc(c)));
+                out.push_str(&format!(
+                    "<figure class=\"{class}\">\n<img src=\"../{}\" alt=\"{}\" style=\"width: {}%\"/>{}\n</figure>\n",
+                    p.path,
+                    esc(p.alt.as_deref().unwrap_or_default()),
+                    if p.full_page { 100 } else { p.width },
+                    caption.unwrap_or_default()
+                ));
+                first = true;
+            }
+            Block::Paragraph { inlines, .. } if drop && Some(i) == opening => {
                 out.push_str(&format!(
                     "<p class=\"first dropcap-{}\">{}</p>\n",
                     data.drop_cap_lines,
@@ -394,12 +408,19 @@ fn opf(data: &RenderData, entries: &[Entry], nav_in_spine_after: Option<usize>, 
     ));
     if cover.is_some() {
         meta.push_str("<meta name=\"cover\" content=\"cover-image\"/>\n");
+    }
+    let illustrated = !data.images.is_empty();
+    if cover.is_some() || illustrated {
         meta.push_str("<meta property=\"schema:accessMode\">visual</meta>\n");
+    }
+    if illustrated && data.images_described {
+        meta.push_str("<meta property=\"schema:accessibilityFeature\">alternativeText</meta>\n");
     }
     // Accessibilité (schema.org), exigée par l'Acte européen sur l'accessibilité.
     for (prop, value) in [
         ("schema:accessMode", "textual"),
-        ("schema:accessModeSufficient", "textual"),
+        // Sans description, une image ne passe pas par le seul texte.
+        ("schema:accessModeSufficient", if data.images_described { "textual" } else { "textual,visual" }),
         ("schema:accessibilityFeature", "structuralNavigation"),
         ("schema:accessibilityFeature", "tableOfContents"),
         ("schema:accessibilityFeature", "readingOrder"),
@@ -419,6 +440,14 @@ fn opf(data: &RenderData, entries: &[Entry], nav_in_spine_after: Option<usize>, 
         manifest.push_str(&format!(
             "<item id=\"cover-image\" href=\"{}\" media-type=\"{}\" properties=\"cover-image\"/>\n",
             c.href, c.media_type
+        ));
+    }
+    for (i, image) in data.images.iter().enumerate() {
+        manifest.push_str(&format!(
+            "<item id=\"img-{:03}\" href=\"{}\" media-type=\"{}\"/>\n",
+            i + 1,
+            image.name,
+            image.info.format.media_type()
         ));
     }
     let mut spine = String::new();
@@ -457,6 +486,7 @@ pub fn export_epub(book: &Book) -> Result<Vec<u8>, Error> {
 /// EPUB destiné à une boutique : ses liens boutique pointent vers elle.
 pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Error> {
     let data = prepare_for(book, Target::Ebook, store)?;
+    data.require_images()?;
     let theme = themes::get(&book.settings.theme)?;
 
     // Image de couverture (ignorée si elle est introuvable : le contrôle avant publication le signale).
@@ -593,6 +623,10 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
         zip.start_file(format!("OEBPS/{}", c.href), stored)?;
         zip.write_all(bytes)?;
     }
+    for image in &data.images {
+        zip.start_file(format!("OEBPS/{}", image.name), stored)?;
+        zip.write_all(&image.data)?;
+    }
     Ok(zip.finish()?.into_inner())
 }
 
@@ -602,10 +636,18 @@ pub fn preview_chapter_html(book: &Book, index: usize) -> Result<String, Error> 
     let data = prepare(book, Target::Ebook)?;
     let theme = themes::get(&book.settings.theme)?;
     let all: Vec<&RenderChapter> = data.lead.iter().chain(data.chapters.iter()).collect();
-    let section = match all.get(index) {
+    let mut section = match all.get(index) {
         Some(ch) => chapter_section(ch, &data),
         None => title_page(&data),
     };
+    // La page est autonome : ses images sont écrites dedans.
+    for image in &data.images {
+        let src = format!("src=\"../{}\"", image.name);
+        if section.contains(&src) {
+            section =
+                section.replace(&src, &format!("src=\"{}\"", crate::images::data_url(&image.data, image.info.format)));
+        }
+    }
     Ok(format!(
         "<!DOCTYPE html><html lang=\"{}\"><head><meta charset=\"utf-8\"><style>{}\n\
          html {{ background: #fbf8f1; }} body {{ max-width: 34em; margin: 2em auto; padding: 0 1.2em; \

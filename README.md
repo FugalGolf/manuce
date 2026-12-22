@@ -59,6 +59,8 @@ print cover with the right spine width. Your files stay on your computer.
 **Publish**
 - EPUB 3 that passes EPUBCheck, with table of contents, accessibility metadata
   and Kindle compatibility; footnotes open as pop-ups.
+- **Images in the text**: maps, drawings and photos, imported from Word or added
+  in the app, with caption, description, chosen width or full page.
 - **Store links**: one “Read book 2” link that points to Amazon in the Kindle
   EPUB, to Kobo in the Kobo EPUB… one EPUB per store in a single export.
 - **Free sample**: the first chapters as an EPUB or a PDF, with a link to the

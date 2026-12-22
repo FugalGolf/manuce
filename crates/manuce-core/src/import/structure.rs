@@ -6,7 +6,8 @@
 
 use crate::export::prepare::PART_NUMBERS;
 use crate::model::{
-    Align, Block, Book, Chapter, ChapterKind, FORMAT_VERSION, Inline, Metadata, Settings, normalize_inlines, plain_text,
+    Align, Block, Book, Chapter, ChapterKind, FORMAT_VERSION, Inline, Metadata, Picture, Settings, normalize_inlines,
+    plain_text,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub(crate) enum RawKind {
     Heading(u8),
     Normal,
     Quote,
+    /// Légende : rattachée à l'image qui précède.
+    Caption,
 }
 
 #[derive(Debug, Clone)]
@@ -25,15 +28,21 @@ pub(crate) struct RawPara {
     pub inlines: Vec<Inline>,
     /// Saut de scène explicite (ligne horizontale en Markdown).
     pub scene_break: bool,
+    /// Image seule (le paragraphe n'a alors pas de texte).
+    pub image: Option<Picture>,
 }
 
 impl RawPara {
     pub fn new(kind: RawKind, inlines: Vec<Inline>) -> RawPara {
-        RawPara { kind, align: Align::Justify, inlines, scene_break: false }
+        RawPara { kind, align: Align::Justify, inlines, scene_break: false, image: None }
     }
 
     pub fn scene_break() -> RawPara {
-        RawPara { kind: RawKind::Normal, align: Align::Justify, inlines: Vec::new(), scene_break: true }
+        RawPara { scene_break: true, ..RawPara::new(RawKind::Normal, Vec::new()) }
+    }
+
+    pub fn image(picture: Picture) -> RawPara {
+        RawPara { image: Some(picture), ..RawPara::new(RawKind::Normal, Vec::new()) }
     }
 }
 
@@ -291,6 +300,10 @@ pub(crate) fn classify_title(raw: &str) -> TitleInfo {
     if is(&["dedicace", "dedication", "widmung", "dedicatoria", "dedica"]) {
         return TitleInfo { kind: ChapterKind::Dedication, numbered: false, title: None };
     }
+    // Nom que l'export Word donne aux sections sans titre (une carte, par exemple).
+    if is(&["sans titre", "untitled"]) {
+        return TitleInfo { kind: ChapterKind::Chapter, numbered: false, title: None };
+    }
     if is(&["epigraphe", "epigraph", "exergue"]) {
         return TitleInfo { kind: ChapterKind::Epigraph, numbered: false, title: None };
     }
@@ -371,6 +384,19 @@ fn new_chapter(info: TitleInfo) -> Chapter {
     }
 }
 
+/// Section sans titre ni numéro (texte ou images avant le premier chapitre).
+fn untitled(blocks: Vec<Block>) -> Chapter {
+    Chapter {
+        id: String::new(),
+        kind: ChapterKind::Chapter,
+        title: None,
+        subtitle: None,
+        numbered: false,
+        blocks,
+        origin: None,
+    }
+}
+
 fn finish_chapter(chapters: &mut Vec<Chapter>, mut chapter: Chapter) {
     while matches!(chapter.blocks.last(), Some(Block::SceneBreak)) {
         chapter.blocks.pop();
@@ -386,7 +412,7 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
     for p in paras.iter_mut() {
         p.inlines = clean_inlines(std::mem::take(&mut p.inlines));
     }
-    paras.retain(|p| p.scene_break || !plain_text(&p.inlines).trim().is_empty());
+    paras.retain(|p| p.scene_break || p.image.is_some() || !plain_text(&p.inlines).trim().is_empty());
 
     // Un manuscrit en parties range souvent les parties au niveau 1 et les chapitres
     // au niveau 2. Si le niveau 1 contient aussi des chapitres, le niveau 2 reste
@@ -402,9 +428,13 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
     // Un unique titre de niveau 1 en tête, suivi de titres de niveau 2 : c'est le titre du livre.
     let h1_count = paras.iter().filter(|p| p.kind == RawKind::Heading(1)).count();
     let has_h2 = paras.iter().any(|p| p.kind == RawKind::Heading(2));
-    if h1_count == 1 && has_h2 && !parts_above_chapters && paras.first().is_some_and(|p| p.kind == RawKind::Heading(1))
+    if h1_count == 1
+        && has_h2
+        && !parts_above_chapters
+        && let Some(first) = paras.iter_mut().find(|p| p.image.is_none())
+        && first.kind == RawKind::Heading(1)
     {
-        paras[0].kind = RawKind::Title;
+        first.kind = RawKind::Title;
     }
 
     let has_level = |l: u8| paras.iter().any(|p| p.kind == RawKind::Heading(l));
@@ -423,8 +453,18 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
     let mut chapters: Vec<Chapter> = Vec::new();
     let mut current: Option<Chapter> = None;
     let mut title_taken = false;
+    // Images placées avant le premier titre (couverture, carte) : elles ne
+    // doivent pas empêcher de reconnaître le titre du livre.
+    let mut opening: Vec<Block> = Vec::new();
 
     for p in paras {
+        if let Some(picture) = p.image {
+            match current.as_mut() {
+                Some(ch) => ch.blocks.push(Block::Image(picture)),
+                None => opening.push(Block::Image(picture)),
+            }
+            continue;
+        }
         let text = plain_text(&p.inlines).replace(crate::model::NOTE_MARK, "").trim().to_string();
         let before_content = chapters.is_empty() && current.is_none();
 
@@ -436,6 +476,16 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
                 ch.blocks.push(Block::SceneBreak);
             }
             continue;
+        }
+
+        if p.kind == RawKind::Caption {
+            let last = current.as_mut().map_or(&mut opening, |ch| &mut ch.blocks).last_mut();
+            if let Some(Block::Image(picture)) = last
+                && picture.caption.is_none()
+            {
+                picture.caption = Some(text);
+                continue;
+            }
         }
 
         let starts_chapter = match p.kind {
@@ -461,26 +511,20 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
             RawKind::Title => true,
             RawKind::Heading(l) => Some(l) == chapter_level || chapter_level.is_some_and(|cl| l < cl),
             RawKind::Normal => chapter_level.is_none() && looks_like_chapter_title(&text),
-            RawKind::Quote => false,
+            RawKind::Quote | RawKind::Caption => false,
         };
 
         if starts_chapter {
             if let Some(ch) = current.take() {
                 finish_chapter(&mut chapters, ch);
+            } else if !opening.is_empty() {
+                chapters.push(untitled(std::mem::take(&mut opening)));
             }
             current = Some(new_chapter(classify_title(&text)));
             continue;
         }
 
-        let chapter = current.get_or_insert_with(|| Chapter {
-            id: String::new(),
-            kind: ChapterKind::Chapter,
-            title: None,
-            subtitle: None,
-            numbered: false,
-            blocks: Vec::new(),
-            origin: None,
-        });
+        let chapter = current.get_or_insert_with(|| untitled(std::mem::take(&mut opening)));
         let block = match p.kind {
             RawKind::Heading(l) => {
                 let level = l.saturating_sub(chapter_level.unwrap_or(1)).saturating_add(1).max(2);
@@ -493,6 +537,8 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
     }
     if let Some(ch) = current.take() {
         finish_chapter(&mut chapters, ch);
+    } else if !opening.is_empty() {
+        chapters.push(untitled(opening));
     }
 
     let mut book = Book {

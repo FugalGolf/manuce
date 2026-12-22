@@ -41,7 +41,7 @@
 | `export::docx` | Écrit un `.docx` de relecture (styles Titre 1/2, Citation, vraies notes de bas de page, liens), conçu pour revenir : réimporté, il redonne les mêmes sections et les mêmes blocs (test `round_trip`). `adopt_as_manuscript` en fait le manuscrit du livre, pour que le réimport applique les corrections du correcteur. Le texte est exporté tel que tapé, sans typographie automatique. |
 | `export::pdf` | Fournit à Typst un « monde » virtuel (thème, données JSON, polices) et compose le PDF. Ajuste la marge intérieure au nombre de pages. |
 | `cover` | Couverture papier : dimensions (dos selon le nombre de pages et le papier, fond perdu), composition de la couverture complète ou du gabarit par Typst (`themes/cover.typ`). |
-| `images` | Lit la taille et le type des images JPEG et PNG, sans les décoder. |
+| `images` | Lit la taille et le type des images JPEG et PNG, sans les décoder ; range les images du texte à côté du projet. |
 | `check` | Contrôle avant publication : chaque problème indique sa gravité, sa section, son bloc et son passage (en unités UTF-16, comme l'éditeur), et éventuellement une correction automatique (`apply_fix`). |
 | `i18n` | Langue des messages : `tr!("…")` traduit un texte écrit en français grâce à `i18n/<langue>.json`, catalogue partagé avec l'application (`app/src/i18n.ts`). |
 | `versions` | Versions datées d'un livre : instantanés compressés (`.json.gz`) avec un index, éclaircis avec le temps (10 minutes, puis un par jour, puis un par semaine). L'application les range dans son dossier de données, sous l'identifiant du livre. |

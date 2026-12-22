@@ -29,7 +29,21 @@ export type Block =
   | { type: "paragraph"; inlines: Inline[]; align?: Align }
   | { type: "heading"; level: number; inlines: Inline[] }
   | { type: "scene_break" }
-  | { type: "quote"; inlines: Inline[] };
+  | { type: "quote"; inlines: Inline[] }
+  | ({ type: "image" } & Picture);
+
+/** Image du texte, avec sa légende. */
+export interface Picture {
+  path: string;
+  /** Description pour les lecteurs aveugles. */
+  alt?: string;
+  caption?: string;
+  /** Largeur, en % de celle du texte (100 si absente). */
+  width?: number;
+  full_page?: boolean;
+  /** Empreinte de l'image du manuscrit (absente si elle vient de Manuce). */
+  digest?: string;
+}
 
 export type ChapterKind =
   | "chapter"

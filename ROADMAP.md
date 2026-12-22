@@ -36,7 +36,7 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 - [ ] Couverture : formats d'autres imprimeurs (IngramSpark, imprimeurs européens), couverture rigide
 - [x] Lettrines (initiale sur 2 ou 3 lignes)
 - [x] Ornements de scène au choix
-- [ ] Images dans le texte
+- [x] Images dans le texte (import Word et Markdown, légende, description, pleine page)
 - [x] Liens propres à chaque revendeur (Amazon, Kobo, Apple…) dans un même projet, un EPUB par boutique
 - [x] Notes de bas de page (import Word et Markdown, PDF en bas de page, EPUB en fenêtre)
 - [ ] Option « notes en fin de chapitre / de livre » pour l'imprimé
