@@ -27,6 +27,9 @@ export const api = {
   saveProject: (path: string, book: Book) => invoke<void>("save_project", { path, book }),
   exportEpub: (path: string, book: Book, store: StoreId | null = null) =>
     invoke<void>("export_epub", { path, book, store }),
+  /** Extrait gratuit (EPUB ou PDF selon l'extension du fichier). */
+  exportSample: (path: string, book: Book, chapters: number, url: string | null) =>
+    invoke<void>("export_sample", { path, book, chapters, url }),
   exportPdf: (path: string, book: Book) => invoke<PrintReport>("export_pdf", { path, book }),
   /** Avec `adopt`, renvoie le livre dont ce fichier est devenu le manuscrit. */
   exportDocx: (path: string, book: Book, adopt: boolean) =>

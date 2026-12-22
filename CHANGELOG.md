@@ -2,6 +2,37 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **Parts.** A book can be divided into parts (“Part One: The House”), each
+  with its own page, its own numbering, and its chapters nested under it in the
+  table of contents (PDF and EPUB). Recognised when importing Word and Markdown
+  (“Part 2”, “Part Two — The Storm”, « Deuxième partie »…), kept in the Word
+  export, and added in the app with the § button.
+- **Three new themes**: *Aldine* (Garamond, italic titles, fleurons),
+  *Storybook* (Alegreya, framed titles) and *Suspense* (Spectral, narrow
+  capitals, large numbers).
+- **Print fonts**: EB Garamond, Alegreya and Spectral are now included next to
+  Libertinus, and can be used with any theme.
+- **Free sample**: the first chapters of the book as an EPUB or a PDF, with a
+  “To be continued” page linking to the full book. Command line:
+  `manuce extrait`.
+
+### Fixed
+
+- The accessibility summary inside the EPUB is written in the language of the
+  book (it was always in French).
+- Drop caps keep the right height when a theme sets them in another font.
+- Drop-down lists look the same on every system.
+- Tabs and page arrows stay visible while scrolling the preview, and the
+  toolbar stays on one line in a narrow window.
+
+### Note
+
+- A project that contains a part cannot be opened with Manuce 0.5.
+
 ## [0.5.1] — 2026-12-20
 
 ### Fixed

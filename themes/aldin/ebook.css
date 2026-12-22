@@ -1,0 +1,21 @@
+/* Thème « Aldin » : titres en italique sous un fleuron. */
+
+.chapter-head::before {
+  content: "\2767";
+  display: block;
+  font-size: 1.5em;
+  margin-bottom: 0.7em;
+}
+
+section.part .chapter-head::before { content: none; }
+
+.chapter-number {
+  font-size: 1em;
+  font-variant: small-caps;
+  letter-spacing: 0.1em;
+  text-transform: lowercase;
+}
+
+h1.chapter-title { font-size: 1.9em; font-style: italic; }
+h1.book-title { font-style: italic; }
+.chapter-subtitle { font-style: normal; font-variant: small-caps; letter-spacing: 0.05em; }

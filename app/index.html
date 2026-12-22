@@ -19,6 +19,7 @@
       <button id="btn-redo" class="icon" disabled aria-label="Rétablir">↷</button>
       <span class="spacer"></span>
       <button id="btn-docx" disabled title="Document Word à envoyer à un correcteur, dont vous pourrez réimporter les corrections">Exporter pour Word</button>
+      <button id="btn-sample" disabled title="Les premiers chapitres, à offrir aux lecteurs">Extrait</button>
       <button id="btn-epub" class="primary" disabled>Exporter l’EPUB</button>
       <button id="btn-pdf" class="primary" disabled>Exporter le PDF</button>
     </header>
@@ -47,6 +48,7 @@
           <h2>Sections</h2>
           <div class="list-actions">
             <button id="btn-add" title="Ajouter une section après celle-ci">+</button>
+            <button id="btn-add-part" title="Ajouter une page de partie avant cette section">§</button>
             <button id="btn-up" title="Monter la section">↑</button>
             <button id="btn-down" title="Descendre la section">↓</button>
             <button id="btn-delete" title="Supprimer la section">✕</button>
@@ -151,6 +153,7 @@
         <div class="tab" id="tab-layout" hidden>
           <label>Thème <select id="set-theme"></select></label>
           <p id="theme-desc" class="muted"></p>
+          <label>Police du texte imprimé <select id="set-font"></select></label>
           <label>Format imprimé <select id="set-trim"></select></label>
           <label>Taille du texte (pt) <input id="set-size" type="number" min="8" max="16" step="0.5" /></label>
           <fieldset>
@@ -324,6 +327,27 @@
         <span class="spacer"></span>
         <button id="ex-cancel">Annuler</button>
         <button id="ex-ok" class="primary">Choisir le dossier…</button>
+      </div>
+    </dialog>
+
+    <dialog id="sample-dialog" class="sheet narrow" aria-labelledby="sa-title">
+      <header class="sheet-head">
+        <h2 id="sa-title">Extrait gratuit</h2>
+        <button id="sa-close" class="icon" aria-label="Fermer">✕</button>
+      </header>
+      <p class="muted small">Les premiers chapitres du livre, à offrir sur votre site ou dans votre lettre
+        d’information. Manuce ajoute une page « À suivre » et garde vos pages sur l’auteur. Le livre ne change pas.</p>
+      <label>Nombre de chapitres (prologue compris) <input id="sa-chapters" type="number" min="1" value="3" /></label>
+      <p id="sa-count" class="muted small"></p>
+      <label>Adresse où trouver la suite <input id="sa-url" type="text" placeholder="https://…" /></label>
+      <div class="row tight">
+        <label class="check"><input type="radio" name="sa-format" value="epub" checked /> EPUB</label>
+        <label class="check"><input type="radio" name="sa-format" value="pdf" /> PDF</label>
+      </div>
+      <div class="row tight sheet-actions">
+        <span class="spacer"></span>
+        <button id="sa-cancel">Annuler</button>
+        <button id="sa-ok" class="primary">Enregistrer sous…</button>
       </div>
     </dialog>
 

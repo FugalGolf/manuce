@@ -57,7 +57,11 @@ struct FontStore {
 
 /// Polices embarquées (chargées une seule fois).
 static FONTS: LazyLock<FontStore> = LazyLock::new(|| {
-    let fonts: Vec<Font> = typst_assets::fonts().flat_map(|data| Font::iter(Bytes::new(data))).collect();
+    let fonts: Vec<Font> = typst_assets::fonts()
+        .chain(themes::FONTS.iter().flat_map(|f| f.files.iter().copied()))
+        .chain(themes::TITLE_FONTS.iter().copied())
+        .flat_map(|data| Font::iter(Bytes::new(data)))
+        .collect();
     FontStore { book: LazyHash::new(FontBook::from_fonts(&fonts)), fonts }
 });
 

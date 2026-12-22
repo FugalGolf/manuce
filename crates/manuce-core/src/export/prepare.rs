@@ -9,7 +9,9 @@ use chrono::Datelike;
 use serde::Serialize;
 
 use crate::Error;
-use crate::model::{Block, Book, ChapterKind, Inline, Link, SceneBreakStyle, Store, primary_language, region};
+use crate::model::{
+    Block, Book, ChapterKind, Inline, Link, SceneBreakStyle, Store, primary_language, region, section_numbers,
+};
 use crate::themes::{self, Theme};
 use crate::typography::{self, NBSP, THIN_NBSP, TypoOptions};
 
@@ -34,6 +36,10 @@ pub struct RenderData {
     pub scene_break_style: &'static str,
     /// Hauteur des lettrines en lignes (0 : pas de lettrine).
     pub drop_cap_lines: u8,
+    /// Police du texte choisie par l'auteur (`None` : celle du thème).
+    pub font: Option<&'static str>,
+    /// Le livre est divisé en parties.
+    pub has_parts: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +72,8 @@ pub struct Labels {
     pub scene_break: String,
     pub start: String,
     pub cover: String,
+    /// Résumé d'accessibilité de l'EPUB (lu par les catalogues, pas affiché dans le livre).
+    pub accessibility: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -92,13 +100,15 @@ pub struct RenderChapter {
     pub kind: ChapterKind,
     pub title: Option<String>,
     pub subtitle: Option<String>,
-    /// « Chapitre 3 », ou rien pour un prologue.
+    /// « Chapitre 3 », « Première partie », ou rien pour un prologue.
     pub label: Option<String>,
     pub number: Option<u32>,
     /// Apparaît dans la table des matières.
     pub toc: bool,
     /// Premier chapitre du corps du livre (la numérotation des pages repart à 1).
     pub first_body: bool,
+    /// Appartient à une partie (placé sous elle dans la table des matières).
+    pub in_part: bool,
     /// Le premier paragraphe commence par une lettrine (son premier fragment,
     /// marqué `lead`, commence par une lettre).
     pub drop_cap: bool,
@@ -109,6 +119,18 @@ impl RenderChapter {
     /// Titre à afficher dans une table des matières.
     pub fn toc_title(&self) -> Option<&str> {
         self.title.as_deref().or(self.label.as_deref())
+    }
+
+    /// Titre dans la table des matières de l'ebook. Une partie y garde son
+    /// numéro (« Première partie : L'été »), qui la distingue d'un chapitre.
+    pub fn nav_title(&self, lang: &str) -> Option<String> {
+        match (self.kind, &self.label, &self.title) {
+            (ChapterKind::Part, Some(label), Some(title)) => {
+                let sep = if lang == "fr" { "\u{A0}: " } else { ": " };
+                Some(format!("{label}{sep}{title}"))
+            }
+            _ => self.toc_title().map(str::to_string),
+        }
     }
 }
 
@@ -124,6 +146,7 @@ pub fn labels_for(lang: &str) -> Labels {
                 scene_break: scene.into(),
                 start: start.into(),
                 cover: String::new(),
+                accessibility: String::new(),
             }
         };
     let lang = primary_language(lang);
@@ -181,8 +204,112 @@ pub fn labels_for(lang: &str) -> Labels {
             "Début",
         ),
     };
-    Labels { cover: cover.into(), ..labels }
+    let accessibility = match lang.as_str() {
+        "en" => "Entirely textual book, with a table of contents and structured headings.",
+        "de" => "Reines Textbuch mit Inhaltsverzeichnis und strukturierten Überschriften.",
+        "es" => "Libro íntegramente textual, con índice y títulos estructurados.",
+        "it" => "Libro interamente testuale, con indice e titoli strutturati.",
+        _ => "Livre entièrement textuel, avec table des matières et titres structurés.",
+    };
+    Labels { cover: cover.into(), accessibility: accessibility.into(), ..labels }
 }
+
+/// Le libellé d'une section numérotée : « Chapitre 3 », « Première partie ».
+pub fn section_label(kind: ChapterKind, number: u32, lang: &str) -> String {
+    if kind == ChapterKind::Part { part_label(number, lang) } else { format!("{} {number}", labels_for(lang).chapter) }
+}
+
+/// Le libellé d'une partie, en toutes lettres jusqu'à douze (« Première
+/// partie », « Part One »), en chiffres au-delà. L'import sait relire toutes
+/// ces formes (voir `import::structure`).
+pub fn part_label(number: u32, lang: &str) -> String {
+    let lang = primary_language(lang);
+    let lang = if PART_NUMBERS.iter().any(|(l, _)| *l == lang) { lang.as_str() } else { "fr" };
+    let words = PART_NUMBERS.iter().find(|(l, _)| *l == lang).map(|(_, w)| w).expect("langue connue");
+    match (lang, (number as usize).checked_sub(1).and_then(|i| words.get(i))) {
+        ("en", Some(w)) => format!("Part {w}"),
+        ("de", Some(w)) => format!("{w} Teil"),
+        ("es", Some(w)) => format!("{w} parte"),
+        ("it", Some(w)) => format!("Parte {w}"),
+        (_, Some(w)) => format!("{w} partie"),
+        ("en", None) => format!("Part {number}"),
+        ("de", None) => format!("Teil {number}"),
+        ("es" | "it", None) => format!("Parte {number}"),
+        (_, None) => format!("Partie {number}"),
+    }
+}
+
+pub(crate) const PART_NUMBERS: &[(&str, [&str; 12])] = &[
+    (
+        "fr",
+        [
+            "Première",
+            "Deuxième",
+            "Troisième",
+            "Quatrième",
+            "Cinquième",
+            "Sixième",
+            "Septième",
+            "Huitième",
+            "Neuvième",
+            "Dixième",
+            "Onzième",
+            "Douzième",
+        ],
+    ),
+    ("en", ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve"]),
+    (
+        "de",
+        [
+            "Erster",
+            "Zweiter",
+            "Dritter",
+            "Vierter",
+            "Fünfter",
+            "Sechster",
+            "Siebter",
+            "Achter",
+            "Neunter",
+            "Zehnter",
+            "Elfter",
+            "Zwölfter",
+        ],
+    ),
+    (
+        "es",
+        [
+            "Primera",
+            "Segunda",
+            "Tercera",
+            "Cuarta",
+            "Quinta",
+            "Sexta",
+            "Séptima",
+            "Octava",
+            "Novena",
+            "Décima",
+            "Undécima",
+            "Duodécima",
+        ],
+    ),
+    (
+        "it",
+        [
+            "prima",
+            "seconda",
+            "terza",
+            "quarta",
+            "quinta",
+            "sesta",
+            "settima",
+            "ottava",
+            "nona",
+            "decima",
+            "undicesima",
+            "dodicesima",
+        ],
+    ),
+];
 
 /// Marges de départ selon la largeur du livre. La marge intérieure (petit
 /// fond) est ensuite ajustée au nombre de pages : voir [`kdp_min_inner_mm`].
@@ -317,15 +444,12 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| typography::apply_str(s, &typo))
     };
 
-    let mut number = 0u32;
+    let mut in_part = false;
     let mut rendered: Vec<RenderChapter> = Vec::with_capacity(book.chapters.len());
-    for ch in &book.chapters {
-        let num = if ch.kind.can_be_numbered() && ch.numbered {
-            number += 1;
-            Some(number)
-        } else {
-            None
-        };
+    for (ch, num) in book.chapters.iter().zip(section_numbers(&book.chapters)) {
+        if ch.kind == ChapterKind::Part || ch.kind.closes_part() {
+            in_part = false;
+        }
         // Les paragraphes vides (laissés par l'éditeur) n'ont rien à faire dans le livre.
         let mut blocks: Vec<Block> = ch
             .blocks
@@ -349,6 +473,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         }
         let mut drop_cap = false;
         if !ch.kind.is_ornamental()
+            && ch.kind != ChapterKind::Part
             && let Some(Block::Paragraph { inlines, align }) = blocks.first_mut()
         {
             add_lead(inlines);
@@ -357,7 +482,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
                 && matches!(inlines.first(), Some(Inline::Text { lead: true, .. }));
         }
         let title = opt(&ch.title);
-        let label = num.map(|n| format!("{} {n}", labels.chapter));
+        let label = num.map(|n| section_label(ch.kind, n, &m.language));
         rendered.push(RenderChapter {
             id: ch.id.clone(),
             kind: ch.kind,
@@ -367,9 +492,11 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             label,
             number: num,
             first_body: false,
+            in_part,
             drop_cap,
             blocks,
         });
+        in_part |= ch.kind == ChapterKind::Part;
     }
 
     let lead_len = rendered.iter().take_while(|c| c.kind.is_ornamental()).count();
@@ -422,6 +549,8 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             _ => "glyph",
         },
         drop_cap_lines: book.settings.drop_cap.lines(),
+        font: book.settings.font.as_deref().and_then(themes::font).map(|f| f.family),
+        has_parts: book.chapters.iter().any(|c| c.kind == ChapterKind::Part),
     })
 }
 

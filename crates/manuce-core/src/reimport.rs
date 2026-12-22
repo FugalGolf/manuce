@@ -23,8 +23,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::Error;
-use crate::import::structure::fold;
-use crate::model::{Align, Block, Book, Chapter, Inline, Origin, Signature, plain_text};
+use crate::import::structure::{classify_title, fold};
+use crate::model::{Align, Block, Book, Chapter, ChapterKind, Inline, Origin, Signature, plain_text};
 
 // --- Empreintes et signatures ----------------------------------------------------
 
@@ -327,8 +327,15 @@ pub fn reimport(old: &Book, mut fresh: Book) -> (Book, ReimportReport) {
             let o = &old.chapters[j];
             let oo = o.origin.as_ref().expect("section importée");
             ch.id = o.id.clone();
-            ch.kind = o.kind;
-            ch.numbered = o.numbered;
+            // Projet d'avant Manuce 0.6, qui prenait « Première partie » pour un titre de
+            // chapitre : la section devient une vraie partie.
+            let was_part_title = o.kind == ChapterKind::Chapter
+                && o.title == oo.signature.title
+                && o.title.as_deref().is_some_and(|t| classify_title(t).kind == ChapterKind::Part);
+            if !(was_part_title && ch.kind == ChapterKind::Part) {
+                ch.kind = o.kind;
+                ch.numbered = o.numbered;
+            }
             if o.subtitle.is_some() {
                 ch.subtitle = o.subtitle.clone();
             }

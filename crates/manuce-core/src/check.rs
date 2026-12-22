@@ -424,10 +424,11 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
     let mut extra_spaces = 0;
     for (ci, ch) in book.chapters.iter().enumerate() {
         let has_text = ch.blocks.iter().any(|b| !b.plain_text().trim().is_empty());
-        if !has_text {
+        // Une page de partie peut ne porter que son titre.
+        if !has_text && ch.kind != ChapterKind::Part {
             issues.push(Issue::new(Severity::Warning, "chapter_empty", tr!("Section vide.")).at(ci, None));
         }
-        if ch.kind == ChapterKind::Chapter && !ch.numbered && ch.title.as_deref().is_none_or(|t| t.trim().is_empty()) {
+        if ch.kind.can_be_numbered() && !ch.numbered && ch.title.as_deref().is_none_or(|t| t.trim().is_empty()) {
             issues.push(
                 Issue::new(
                     Severity::Info,

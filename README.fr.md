@@ -34,7 +34,7 @@ fichiers restent sur votre ordinateur.
 ## Ce que fait Manuce
 
 **Importer et corriger**
-- Importe un `.docx` ou un `.md` et devine la structure : chapitres (styles de
+- Importe un `.docx` ou un `.md` et devine la structure : parties, chapitres (styles de
   titre Word, ou lignes « Chapitre 3 »), changements de scène, dédicace,
   prologue, remerciements, « À propos de l'auteur », « Du même auteur ».
   Italique, gras, petites capitales, centrage, citations, liens et notes de bas
@@ -55,8 +55,11 @@ fichiers restent sur votre ordinateur.
   (règles KDP).
 - Lettrines sur 2 ou 3 lignes et ornement de changement de scène au choix
   (* * *, ⁂, ❧, • • •, ◆, filet ou ligne blanche).
-- Six formats (5 × 8, 5,25 × 8, 5,5 × 8,5, 6 × 9 po, 13 × 20 cm, A5) et deux
-  thèmes. D'autres thèmes sont en tête de la [feuille de route](ROADMAP.md).
+- Six formats (5 × 8, 5,25 × 8, 5,5 × 8,5, 6 × 9 po, 13 × 20 cm, A5) et cinq
+  thèmes, avec quatre polices de texte (Libertinus, EB Garamond, Alegreya,
+  Spectral).
+- **Parties** (« Première partie ») avec leur propre page, et leurs chapitres
+  placés sous elles dans la table des matières.
 
 **Publier**
 - EPUB 3 validé par EPUBCheck, avec table des matières, métadonnées
@@ -64,6 +67,8 @@ fichiers restent sur votre ordinateur.
 - **Liens boutiques** : un même lien « Lisez le tome 2 » pointe vers Amazon
   dans l'EPUB pour Kindle, vers Kobo dans l'EPUB pour Kobo… un EPUB par
   boutique en un seul export.
+- **Extrait gratuit** : les premiers chapitres en EPUB ou en PDF, avec un lien
+  vers le livre complet, pour votre site ou votre lettre d'information.
 - **Couverture papier** : dos calculé selon le nombre de pages et le papier,
   fond perdu, zone du code-barres libre ; PDF complet prêt pour KDP, ou gabarit
   pour un graphiste.
@@ -81,6 +86,10 @@ fichiers restent sur votre ordinateur.
 - Un format de projet ouvert (`.manuce`, du JSON documenté) : vous n'êtes
   jamais prisonnier de l'outil.
 - Interface en français et en anglais.
+
+<p align="center">
+  <img src="docs/images/themes-fr.png" alt="Le même chapitre dans les cinq thèmes : Classique, Moderne, Aldin, Conte et Suspense" width="860">
+</p>
 
 <p align="center">
   <img src="docs/images/print-fr.png" alt="Double page du PDF imprimé, avec lettrine et ornement de scène" width="420">
@@ -110,6 +119,7 @@ manuce import manuscrit.docx                   # crée manuscrit.manuce (projet 
 manuce info livre.manuce                       # structure détectée, nombre de mots
 manuce build livre.manuce --pdf --theme moderne --format 6x9
 manuce build livre.manuce --epub --boutique toutes   # un EPUB par boutique
+manuce extrait livre.manuce --chapitres 3 --lien https://…   # extrait gratuit
 manuce couverture livre.manuce --image couverture.jpg --papier creme
 manuce couverture livre.manuce --gabarit       # gabarit pour un graphiste
 manuce verifier livre.manuce                   # contrôle avant publication

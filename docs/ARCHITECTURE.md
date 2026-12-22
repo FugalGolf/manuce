@@ -46,7 +46,8 @@
 | `i18n` | Langue des messages : `tr!("…")` traduit un texte écrit en français grâce à `i18n/<langue>.json`, catalogue partagé avec l'application (`app/src/i18n.ts`). |
 | `versions` | Versions datées d'un livre : instantanés compressés (`.json.gz`) avec un index, éclaircis avec le temps (10 minutes, puis un par jour, puis un par semaine). L'application les range dans son dossier de données, sous l'identifiant du livre. |
 | `reimport` | Intègre une nouvelle version du manuscrit : retrouve chaque section (titre et début de texte tels qu'importés), garde les réglages faits dans Manuce, refait les coupes et fusions, et produit un rapport avant d'appliquer. |
-| `themes` | Le registre des thèmes. |
+| `sample` | L'extrait gratuit : un `Book` réduit aux premiers chapitres, avec une page « À suivre » ; il s'exporte comme n'importe quel livre. Son identifiant est dérivé de celui du livre. |
+| `themes` | Le registre des thèmes et des polices embarquées (`themes/fonts`, licence OFL). |
 
 ## Le réimport
 

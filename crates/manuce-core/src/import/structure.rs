@@ -4,6 +4,7 @@
 //! des sauts de scène, des pages spéciales (dédicace, remerciements…) et
 //! nettoyage des espaces.
 
+use crate::export::prepare::PART_NUMBERS;
 use crate::model::{
     Align, Block, Book, Chapter, ChapterKind, FORMAT_VERSION, Inline, Metadata, Settings, normalize_inlines, plain_text,
 };
@@ -218,6 +219,59 @@ fn strip_chapter_prefix(raw: &str) -> Option<Option<String>> {
     None
 }
 
+/// Si le titre annonce une partie (« Première partie », « Partie 2 : L'été »,
+/// « Part One »), renvoie son titre éventuel. Après le numéro, on exige une
+/// ponctuation : « Part two of the plan » est un titre ordinaire.
+fn strip_part_prefix(raw: &str) -> Option<Option<String>> {
+    // `fold` remplace caractère pour caractère : les positions restent valables.
+    let folded = fold(raw);
+    let mut words = Vec::new(); // (mot, fin en caractères)
+    let mut word = String::new();
+    let mut count = 0;
+    for c in folded.chars() {
+        if c.is_alphanumeric() {
+            word.push(c);
+        } else {
+            if !word.is_empty() {
+                words.push((std::mem::take(&mut word), count));
+            }
+            if words.len() == 2 || !c.is_whitespace() {
+                break;
+            }
+        }
+        count += 1;
+    }
+    if !word.is_empty() {
+        words.push((word, count));
+    }
+    let [(a, _), (b, end)] = words.as_slice() else { return None };
+    const NAMES: &[&str] = &["partie", "part", "teil", "parte"];
+    let is_ordinal = |w: &str| {
+        w == "second" || w == "seconde" || PART_NUMBERS.iter().any(|(_, numbers)| numbers.iter().any(|n| fold(n) == w))
+    };
+    let is_number = |w: &str| {
+        w.chars().all(|c| c.is_ascii_digit())
+            || w.chars().all(|c| matches!(c, 'i' | 'v' | 'x'))
+            || NUMBER_WORDS.contains(&w)
+    };
+    let named = NAMES.contains(&a.as_str()) && (is_number(b) || is_ordinal(b));
+    let ordinal = NAMES.contains(&b.as_str()) && is_ordinal(a);
+    if !named && !ordinal {
+        return None;
+    }
+    let rest: String = raw.chars().skip(*end).collect();
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return Some(None);
+    }
+    let title = rest.trim_start_matches([':', '.', '-', '–', '—', '|']);
+    if title.len() == rest.len() {
+        return None;
+    }
+    let title = title.trim();
+    Some((!title.is_empty()).then(|| title.to_string()))
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct TitleInfo {
     pub kind: ChapterKind,
@@ -272,6 +326,9 @@ pub(crate) fn classify_title(raw: &str) -> TitleInfo {
         || starts(&["prologue ", "epilogue ", "prologue:", "epilogue:"])
     {
         return keep(ChapterKind::Chapter);
+    }
+    if let Some(title) = strip_part_prefix(raw) {
+        return TitleInfo { kind: ChapterKind::Part, numbered: true, title };
     }
     if let Some(rest) = strip_chapter_prefix(raw) {
         return TitleInfo { kind: ChapterKind::Chapter, numbered: true, title: rest };
@@ -331,15 +388,29 @@ pub(crate) fn build_book(mut paras: Vec<RawPara>, mut metadata: Metadata) -> Boo
     }
     paras.retain(|p| p.scene_break || !plain_text(&p.inlines).trim().is_empty());
 
+    // Un manuscrit en parties range souvent les parties au niveau 1 et les chapitres
+    // au niveau 2. Si le niveau 1 contient aussi des chapitres, le niveau 2 reste
+    // celui des intertitres.
+    let h1: Vec<TitleInfo> = paras
+        .iter()
+        .filter(|p| p.kind == RawKind::Heading(1))
+        .map(|p| classify_title(&plain_text(&p.inlines).replace(crate::model::NOTE_MARK, "")))
+        .collect();
+    let parts_above_chapters = h1.iter().any(|t| t.kind == ChapterKind::Part)
+        && !h1.iter().any(|t| t.kind == ChapterKind::Chapter && t.numbered);
+
     // Un unique titre de niveau 1 en tête, suivi de titres de niveau 2 : c'est le titre du livre.
     let h1_count = paras.iter().filter(|p| p.kind == RawKind::Heading(1)).count();
     let has_h2 = paras.iter().any(|p| p.kind == RawKind::Heading(2));
-    if h1_count == 1 && has_h2 && paras.first().is_some_and(|p| p.kind == RawKind::Heading(1)) {
+    if h1_count == 1 && has_h2 && !parts_above_chapters && paras.first().is_some_and(|p| p.kind == RawKind::Heading(1))
+    {
         paras[0].kind = RawKind::Title;
     }
 
     let has_level = |l: u8| paras.iter().any(|p| p.kind == RawKind::Heading(l));
-    let chapter_level = if has_level(1) {
+    let chapter_level = if parts_above_chapters && has_level(2) {
+        Some(2)
+    } else if has_level(1) {
         Some(1)
     } else if has_level(2) {
         Some(2)
@@ -474,6 +545,60 @@ mod tests {
         let prologue = classify_title("Prologue");
         assert_eq!(prologue.kind, ChapterKind::Chapter);
         assert!(!prologue.numbered);
+    }
+
+    #[test]
+    fn parts_are_recognised() {
+        let part = |title: Option<&str>| TitleInfo {
+            kind: ChapterKind::Part,
+            numbered: true,
+            title: title.map(str::to_string),
+        };
+        for s in
+            ["Première partie", "PARTIE II", "Partie 3", "Part One", "Zweiter Teil", "Segunda parte", "Parte prima"]
+        {
+            assert_eq!(classify_title(s), part(None), "{s}");
+        }
+        assert_eq!(classify_title("Deuxième partie : L’été"), part(Some("L’été")));
+        assert_eq!(classify_title("Part Two — The Storm"), part(Some("The Storm")));
+        for s in ["Partie remise", "Part of the plan", "Part two of the plan", "Une partie", "Les parties"] {
+            assert_eq!(classify_title(s).kind, ChapterKind::Chapter, "{s}");
+        }
+    }
+
+    #[test]
+    fn parts_above_chapters() {
+        let titles =
+            |b: &Book| b.chapters.iter().map(|c| (c.kind, c.title.clone().unwrap_or_default())).collect::<Vec<_>>();
+        // Parties au niveau 1, chapitres au niveau 2.
+        let nested = build_book(
+            vec![
+                para(RawKind::Heading(1), "Partie 1"),
+                para(RawKind::Heading(2), "Départ"),
+                para(RawKind::Normal, "Un."),
+                para(RawKind::Heading(3), "Intertitre"),
+                para(RawKind::Normal, "Deux."),
+            ],
+            Metadata::default(),
+        );
+        assert_eq!(
+            titles(&nested),
+            vec![(ChapterKind::Part, String::new()), (ChapterKind::Chapter, "Départ".to_string())]
+        );
+        assert!(matches!(nested.chapters[1].blocks[1], Block::Heading { level: 2, .. }));
+        // Tout au niveau 1 : le niveau 2 reste celui des intertitres.
+        let flat = build_book(
+            vec![
+                para(RawKind::Heading(1), "Partie 1"),
+                para(RawKind::Heading(1), "Départ"),
+                para(RawKind::Normal, "Un."),
+                para(RawKind::Heading(2), "Intertitre"),
+                para(RawKind::Normal, "Deux."),
+            ],
+            Metadata::default(),
+        );
+        assert_eq!(flat.chapters.len(), 2);
+        assert!(matches!(flat.chapters[1].blocks[1], Block::Heading { level: 2, .. }));
     }
 
     #[test]

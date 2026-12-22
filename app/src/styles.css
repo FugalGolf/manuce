@@ -44,6 +44,14 @@ input, select, textarea {
   background: #fff;
   color: var(--ink);
 }
+/* Même apparence sur tous les systèmes (GTK et Windows dessinent sinon leurs propres listes). */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%237a746a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 textarea { resize: vertical; }
 label { display: block; margin-bottom: 10px; color: var(--muted); font-size: 0.86rem; }
 label > input, label > select, label > textarea { margin-top: 4px; color: var(--ink); font-size: 0.95rem; }
@@ -134,6 +142,8 @@ body.dragging #workspace { outline: 3px dashed var(--accent); outline-offset: -1
 }
 #chapter-list li:hover { background: #f4efe6; }
 #chapter-list li.selected { background: var(--select); }
+#chapter-list li.part { margin-top: 8px; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; }
+#chapter-list li.part .ch-title { font-weight: 600; }
 .ch-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-words { grid-column: 1 / -1; color: var(--muted); font-size: 0.78rem; }
 .badge { font-size: 0.7rem; background: #ece4d6; border-radius: 4px; padding: 1px 6px; color: #6a5a40; align-self: center; }
@@ -192,7 +202,8 @@ button.icon { padding: 4px 9px; font-size: 1.05rem; line-height: 1; }
 .note { max-width: 640px; margin: 12px auto; }
 
 /* Inspecteur */
-.tabs { display: flex; gap: 0; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+/* Les onglets et les flèches de l'aperçu restent visibles quand on défile. */
+.tabs { position: sticky; top: -14px; z-index: 3; background: var(--panel); padding-top: 14px; margin-top: -14px; display: flex; gap: 0; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 .tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 5px; color: var(--muted); font-size: 0.88rem; white-space: nowrap; }
 .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
 
@@ -200,7 +211,7 @@ button.icon { padding: 4px 9px; font-size: 1.05rem; line-height: 1; }
 .segmented button { border: none; border-radius: 0; }
 .segmented button.active { background: var(--select); }
 
-.pv-nav { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.pv-nav { position: sticky; top: 34px; z-index: 2; background: var(--panel); padding: 6px 0; display: flex; gap: 6px; align-items: center; margin-bottom: 2px; }
 .pv-nav #pv-refresh { margin-left: auto; }
 .report .warn { color: var(--warn); font-size: 0.85rem; margin: 4px 0; }
 .spreads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 0; background: #e9e4da; padding: 12px; border-radius: 6px; }
@@ -341,3 +352,10 @@ dialog.sheet.narrow { width: min(460px, 92vw); }
 
 /* Barre d'état */
 .status { padding: 5px 14px; border-top: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 0.82rem; }
+
+/* Fenêtre étroite : les boutons de la barre se resserrent au lieu de passer sur deux lignes. */
+.toolbar button { white-space: nowrap; }
+@media (max-width: 1120px) {
+  .toolbar { gap: 5px; padding: 10px; }
+  .toolbar button { font-size: 0.82rem; padding: 6px 8px; }
+}

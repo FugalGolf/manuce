@@ -31,3 +31,5 @@ p { text-indent: 1.2em; }
   font-weight: bold;
   text-align: left;
 }
+
+section.part, section.part p, section.part .chapter-number { text-align: left; }

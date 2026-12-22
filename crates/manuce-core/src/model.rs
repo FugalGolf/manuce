@@ -253,6 +253,9 @@ impl Default for Metadata {
 pub struct Settings {
     /// Identifiant du thème (voir [`crate::themes`]).
     pub theme: String,
+    /// Police du texte (voir [`crate::themes::FONTS`]). `None` : celle du thème.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
     /// Format du livre imprimé.
     pub trim: TrimSize,
     /// Taille du texte courant, en points.
@@ -269,6 +272,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: "classique".into(),
+            font: None,
             trim: TrimSize::default(),
             font_size_pt: 11.0,
             typography: TypographySettings::default(),
@@ -457,6 +461,9 @@ pub struct Chapter {
 pub enum ChapterKind {
     #[default]
     Chapter,
+    /// Page qui ouvre une partie du livre (« Première partie ») : les
+    /// chapitres qui suivent lui appartiennent.
+    Part,
     Dedication,
     Epigraph,
     Foreword,
@@ -468,8 +475,9 @@ pub enum ChapterKind {
 }
 
 impl ChapterKind {
-    pub const ALL: [ChapterKind; 9] = [
+    pub const ALL: [ChapterKind; 10] = [
         ChapterKind::Chapter,
+        ChapterKind::Part,
         ChapterKind::Dedication,
         ChapterKind::Epigraph,
         ChapterKind::Foreword,
@@ -485,10 +493,36 @@ impl ChapterKind {
         matches!(self, ChapterKind::Dedication | ChapterKind::Epigraph)
     }
 
-    /// Sections qui peuvent recevoir un numéro de chapitre.
+    /// Sections qui peuvent recevoir un numéro (de chapitre ou de partie).
     pub fn can_be_numbered(self) -> bool {
-        self == ChapterKind::Chapter
+        matches!(self, ChapterKind::Chapter | ChapterKind::Part)
     }
+
+    /// Sections de fin de livre : elles n'appartiennent pas à la dernière partie.
+    pub fn closes_part(self) -> bool {
+        matches!(
+            self,
+            ChapterKind::Afterword | ChapterKind::Acknowledgments | ChapterKind::AboutAuthor | ChapterKind::AlsoBy
+        )
+    }
+}
+
+/// Numéro de chaque section (`None` si elle n'est pas numérotée). Les parties
+/// ont leur propre numérotation, et celle des chapitres se poursuit d'une
+/// partie à l'autre.
+pub fn section_numbers(chapters: &[Chapter]) -> Vec<Option<u32>> {
+    let (mut chapter, mut part) = (0, 0);
+    chapters
+        .iter()
+        .map(|ch| {
+            if !(ch.numbered && ch.kind.can_be_numbered()) {
+                return None;
+            }
+            let counter = if ch.kind == ChapterKind::Part { &mut part } else { &mut chapter };
+            *counter += 1;
+            Some(*counter)
+        })
+        .collect()
 }
 
 /// Un bloc de contenu.

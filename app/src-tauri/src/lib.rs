@@ -11,7 +11,7 @@ use manuce_core::export::{docx, epub, pdf};
 use manuce_core::model::{Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
-use manuce_core::{Book, PrintReport, themes};
+use manuce_core::{Book, PrintReport, sample, themes};
 use std::sync::Mutex;
 
 use manuce_core::{i18n, tr};
@@ -40,8 +40,15 @@ struct StoreInfo {
 }
 
 #[derive(Serialize)]
+struct FontInfo {
+    id: &'static str,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
 struct Catalog {
     themes: Vec<ThemeInfo>,
+    fonts: Vec<FontInfo>,
     trims: Vec<TrimInfo>,
     stores: Vec<StoreInfo>,
 }
@@ -80,6 +87,7 @@ fn catalog() -> Catalog {
             .iter()
             .map(|t| ThemeInfo { id: t.id, name: i18n::translate(t.name), description: i18n::translate(t.description) })
             .collect(),
+        fonts: themes::FONTS.iter().map(|f| FontInfo { id: f.id, name: f.family }).collect(),
         trims: TrimSize::ALL.iter().map(|t| TrimInfo { id: t.id(), label: i18n::translate(t.label()) }).collect(),
         stores: Store::ALL.iter().map(|s| StoreInfo { id: *s, name: i18n::translate(s.name()) }).collect(),
     }
@@ -157,6 +165,18 @@ async fn reimport_manuscript(book: Book, path: String) -> Result<Reimported, Str
 async fn export_epub(path: String, book: Book, store: Option<Store>) -> Result<(), String> {
     blocking(move || {
         std::fs::write(&path, epub::export_epub_for(&book, store)?)?;
+        Ok(())
+    })
+    .await
+}
+
+/// Extrait gratuit : les premiers chapitres, en EPUB ou en PDF selon l'extension de `path`.
+#[tauri::command]
+async fn export_sample(path: String, book: Book, chapters: usize, url: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let book = sample::sample_book(&book, chapters, url.as_deref())?;
+        let is_pdf = std::path::Path::new(&path).extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        std::fs::write(&path, if is_pdf { pdf::export_pdf(&book)?.pdf } else { epub::export_epub(&book)? })?;
         Ok(())
     })
     .await
@@ -363,6 +383,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&item("export-epub", tr!("Exporter l’EPUB…"), "CmdOrCtrl+E")?)
         .item(&item("export-pdf", tr!("Exporter le PDF…"), "CmdOrCtrl+Shift+E")?)
         .item(&item("export-cover", tr!("Exporter la couverture…"), "")?)
+        .item(&item("export-sample", tr!("Exporter un extrait gratuit…"), "")?)
         .item(&item("export-docx", tr!("Exporter pour Word (relecture)…"), "")?)
         .separator()
         .item(&item("check", tr!("Vérifier avant publication"), "CmdOrCtrl+Shift+K")?)
@@ -450,6 +471,7 @@ pub fn run() {
             open_project,
             save_project,
             export_epub,
+            export_sample,
             export_docx,
             export_pdf,
             preview_print,

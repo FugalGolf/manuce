@@ -18,11 +18,12 @@ use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
 use super::epub::esc;
-use super::prepare::labels_for;
+use super::prepare::section_label;
 use crate::Error;
 use crate::import::structure::classify_title;
 use crate::model::{
     Align, Block, Book, Chapter, ChapterKind, Inline, Link, Origin, Signature, Source, primary_language,
+    section_numbers,
 };
 use crate::reimport::{file_modified_ms, fingerprint, start_of};
 
@@ -138,11 +139,11 @@ fn paragraph(style: Option<&str>, align: Option<&str>, body: &str) -> String {
 fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
     let fr = lang == "fr";
     if let Some(n) = number {
-        let word = labels_for(lang).chapter;
+        let label = section_label(ch.kind, n, lang);
         let sep = if fr { " : " } else { ": " };
         return match ch.title.as_deref().filter(|t| !t.trim().is_empty()) {
-            Some(t) => format!("{word} {n}{sep}{}", t.trim()),
-            None => format!("{word} {n}"),
+            Some(t) => format!("{label}{sep}{}", t.trim()),
+            None => label,
         };
     }
     if let Some(t) = ch.title.as_deref().filter(|t| !t.trim().is_empty()) {
@@ -157,7 +158,7 @@ fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
         ChapterKind::Acknowledgments => ("Remerciements", "Acknowledgments"),
         ChapterKind::AboutAuthor => ("À propos de l'auteur", "About the Author"),
         ChapterKind::AlsoBy => ("Du même auteur", "Also by the Author"),
-        ChapterKind::Chapter => ("Sans titre", "Untitled"),
+        ChapterKind::Chapter | ChapterKind::Part => ("Sans titre", "Untitled"),
     };
     (if fr { f } else { e }).to_string()
 }
@@ -172,14 +173,7 @@ fn document_xml(book: &Book, parts: &mut Parts) -> String {
     if let Some(sub) = m.subtitle.as_deref().filter(|s| !s.trim().is_empty()) {
         body.push_str(&paragraph(Some("Subtitle"), None, &run(sub.trim(), false, false, false, None)));
     }
-    let mut number = 0;
-    for ch in &book.chapters {
-        let num = if ch.kind.can_be_numbered() && ch.numbered {
-            number += 1;
-            Some(number)
-        } else {
-            None
-        };
+    for (ch, num) in book.chapters.iter().zip(section_numbers(&book.chapters)) {
         body.push_str(&paragraph(
             Some("Heading1"),
             None,
@@ -406,14 +400,8 @@ pub fn adopt_as_manuscript(book: &mut Book, path: &Path) -> Result<(), Error> {
         return Err(Error::Io(std::io::Error::from(std::io::ErrorKind::NotFound)));
     }
     let lang = primary_language(&book.metadata.language);
-    let mut number = 0;
-    for ch in book.chapters.iter_mut() {
-        let num = if ch.kind.can_be_numbered() && ch.numbered {
-            number += 1;
-            Some(number)
-        } else {
-            None
-        };
+    let numbers = section_numbers(&book.chapters);
+    for (ch, num) in book.chapters.iter_mut().zip(numbers) {
         let title = classify_title(&heading_text(ch, num, &lang)).title;
         ch.origin = Some(Origin {
             signature: Signature { title, start: start_of(&ch.blocks) },
@@ -444,8 +432,8 @@ mod tests {
         let md = "---\ntitre: La Maison\nauteur: Camille Martin\nlangue: fr\n---\n\n\
                   # Dédicace\n\nÀ Jeanne.\n\n\
                   # Prologue\n\nIl était *une* fois, **vraiment**[^1].\n\n* * *\n\nSuite avec un [lien](https://exemple.fr).\n\n\
-                  # Chapitre 1 : Départ\n\n## Un intertitre\n\nTexte\tavec tabulation.\n\n> Une citation.\n\n\
-                  # Chapitre 2\n\nSans titre, numéroté.\n\n\
+                  # Première partie\n\n# Chapitre 1 : Départ\n\n## Un intertitre\n\nTexte\tavec tabulation.\n\n> Une citation.\n\n\
+                  # Deuxième partie : L'hiver\n\n# Chapitre 2\n\nSans titre, numéroté.\n\n\
                   # Remerciements\n\nMerci.\n\n\
                   [^1]: Une note avec *italique*.\n";
         let mut book = import_markdown(md).unwrap();
@@ -458,7 +446,7 @@ mod tests {
         book.chapters[1]
             .blocks
             .push(Block::Paragraph { inlines: vec![Inline::text("À droite")], align: Align::Right });
-        book.chapters[2].blocks.push(Block::Heading { level: 3, inlines: vec![Inline::text("Plus bas")] });
+        book.chapters[3].blocks.push(Block::Heading { level: 3, inlines: vec![Inline::text("Plus bas")] });
 
         let bytes = export_docx(&book).unwrap();
         let back = import_docx(&bytes).unwrap();

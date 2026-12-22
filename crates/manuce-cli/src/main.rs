@@ -6,6 +6,7 @@
 //! manuce build manuscrit.docx --pdf --theme moderne --format 6x9
 //! manuce info manuscrit.manuce
 //! manuce reimport manuscrit.manuce           # après avoir modifié le .docx
+//! manuce extrait manuscrit.manuce --chapitres 3 --lien https://…   # extrait gratuit
 //! manuce word manuscrit.manuce --reference    # .docx pour le correcteur, à réimporter ensuite
 //! ```
 
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use manuce_core::check::Severity;
-use manuce_core::model::{ChapterKind, Paper, Store, TrimSize};
+use manuce_core::model::{ChapterKind, Paper, Store, TrimSize, section_numbers};
 use manuce_core::{Book, themes};
 
 #[derive(Parser)]
@@ -45,9 +46,12 @@ enum Command {
         /// Dossier de sortie (par défaut : celui du fichier d'entrée)
         #[arg(short = 'o', long)]
         out_dir: Option<PathBuf>,
-        /// Thème : classique, moderne
+        /// Thème : classique, moderne, aldin, conte, suspense
         #[arg(long)]
         theme: Option<String>,
+        /// Police du texte : libertinus, eb-garamond, alegreya, spectral (par défaut : celle du thème)
+        #[arg(long)]
+        police: Option<String>,
         /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 13x20cm, a5
         #[arg(long)]
         format: Option<String>,
@@ -65,6 +69,22 @@ enum Command {
         /// ou « toutes » pour un EPUB par boutique en plus de l'EPUB générique
         #[arg(long)]
         boutique: Option<String>,
+    },
+    /// Produit un extrait gratuit : les premiers chapitres et une page « À suivre »
+    Extrait {
+        entree: PathBuf,
+        /// Nombre de chapitres (prologue compris)
+        #[arg(long, default_value_t = 3)]
+        chapitres: usize,
+        /// Adresse où trouver la suite du livre
+        #[arg(long)]
+        lien: Option<String>,
+        /// Produire un PDF au lieu d'un EPUB
+        #[arg(long)]
+        pdf: bool,
+        /// Fichier à créer (par défaut : <entrée>-extrait.epub ou .pdf)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
     /// Exporte le texte en document Word (.docx) pour un correcteur ou un éditeur
     Word {
@@ -136,6 +156,7 @@ fn load(path: &Path) -> Result<Book> {
 fn kind_label(kind: ChapterKind) -> &'static str {
     match kind {
         ChapterKind::Chapter => "chapitre",
+        ChapterKind::Part => "partie",
         ChapterKind::Dedication => "dédicace",
         ChapterKind::Epigraph => "épigraphe",
         ChapterKind::Foreword => "avant-propos",
@@ -157,14 +178,8 @@ fn print_info(book: &Book) {
     println!("Langue  : {}", m.language);
     println!("Mots    : {}", book.word_count());
     println!("Sections ({}) :", book.chapters.len());
-    let mut n = 0;
-    for ch in &book.chapters {
-        let num = if ch.kind.can_be_numbered() && ch.numbered {
-            n += 1;
-            format!("{n:>3}. ")
-        } else {
-            "     ".into()
-        };
+    for (ch, n) in book.chapters.iter().zip(section_numbers(&book.chapters)) {
+        let num = n.map_or("     ".into(), |n| format!("{n:>3}. "));
         let words: usize = ch.blocks.iter().map(|b| b.plain_text().split_whitespace().count()).sum();
         println!("  {num}{:<40} [{}] {words} mots", ch.title.as_deref().unwrap_or("(sans titre)"), kind_label(ch.kind));
     }
@@ -245,6 +260,17 @@ fn main() -> Result<()> {
                 bail!("{errors} problème{s} bloquant{s}", s = if errors > 1 { "s" } else { "" });
             }
         }
+        Command::Extrait { entree, chapitres, lien, pdf, output } => {
+            let sample = manuce_core::sample::sample_book(&load(&entree)?, chapitres, lien.as_deref())?;
+            let ext = if pdf { "pdf" } else { "epub" };
+            let out = output.unwrap_or_else(|| {
+                let stem = entree.file_stem().and_then(|s| s.to_str()).unwrap_or("livre");
+                entree.with_file_name(format!("{stem}-extrait.{ext}"))
+            });
+            let bytes = if pdf { manuce_core::export_pdf(&sample)?.pdf } else { manuce_core::export_epub(&sample)? };
+            std::fs::write(&out, bytes)?;
+            println!("Extrait : {}", out.display());
+        }
         Command::Word { projet, output, reference } => {
             let mut book = load(&projet)?;
             let path = output.unwrap_or_else(|| {
@@ -298,11 +324,30 @@ fn main() -> Result<()> {
                 println!("\nProjet mis à jour : {}", projet.display());
             }
         }
-        Command::Build { entree, epub, pdf, out_dir, theme, format, taille, titre, auteur, langue, boutique } => {
+        Command::Build {
+            entree,
+            epub,
+            pdf,
+            out_dir,
+            theme,
+            police,
+            format,
+            taille,
+            titre,
+            auteur,
+            langue,
+            boutique,
+        } => {
             let mut book = load(&entree)?;
             if let Some(t) = theme {
                 themes::get(&t)?;
                 book.settings.theme = t;
+            }
+            if let Some(p) = police {
+                let ids: Vec<_> = themes::FONTS.iter().map(|f| f.id).collect();
+                let font = themes::font(&p)
+                    .with_context(|| format!("police inconnue « {p} » (polices : {})", ids.join(", ")))?;
+                book.settings.font = Some(font.id.into());
             }
             if let Some(f) = format {
                 book.settings.trim = TrimSize::from_id(&f).with_context(|| {

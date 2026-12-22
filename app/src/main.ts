@@ -115,7 +115,7 @@ function dirOf(path: string | null | undefined): string {
 
 async function showError(e: unknown) {
   const text = typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
-  setStatus("Erreur.");
+  setStatus(t("Erreur."));
   await message(text, { title: "Manuce", kind: "error" });
 }
 
@@ -224,7 +224,7 @@ function loadBook(book: Book, projectPath: string | null) {
   history.clear();
   for (const id of ["sidebar", "editor", "inspector"]) $(id).hidden = false;
   $("empty").hidden = true;
-  for (const id of ["btn-save", "btn-versions", "btn-docx", "btn-epub", "btn-pdf", "btn-reimport"])
+  for (const id of ["btn-save", "btn-versions", "btn-docx", "btn-sample", "btn-epub", "btn-pdf", "btn-reimport"])
     ($(id) as HTMLButtonElement).disabled = false;
   void checkSource();
   if (!editor) {
@@ -256,10 +256,10 @@ function loadBook(book: Book, projectPath: string | null) {
 function chapterLabel(index: number): string {
   const book = state.book!;
   const ch = book.chapters[index];
-  let n = 0;
-  for (let i = 0; i <= index; i++) {
-    const c = book.chapters[i];
-    if (c.kind === "chapter" && c.numbered) n++;
+  // Les parties et les chapitres ont chacun leur numérotation (voir `section_numbers` dans model.rs).
+  const n = book.chapters.slice(0, index + 1).filter((c) => c.kind === ch.kind && c.numbered).length;
+  if (ch.kind === "part" && ch.numbered) {
+    return ch.title ? t("Partie {n} : {title}", { n, title: ch.title }) : t("Partie {n}", { n });
   }
   if (ch.kind === "chapter" && ch.numbered) return ch.title ? `${n}. ${ch.title}` : t("Chapitre {n}", { n });
   return ch.title ?? (ch.kind === "chapter" ? t("(sans titre)") : t(KIND_LABELS[ch.kind]));
@@ -271,10 +271,12 @@ function renderList() {
     .map((ch, i) => {
       // Le badge n'est utile que si le titre ne dit pas déjà de quoi il s'agit.
       const kind =
-        ch.kind === "chapter" || !ch.title ? "" : `<span class="badge">${esc(t(KIND_LABELS[ch.kind]))}</span>`;
-      return `<li data-index="${i}" class="${i === state.selected ? "selected" : ""}">
+        ch.kind === "chapter" || ch.kind === "part" || !ch.title ? "" : `<span class="badge">${esc(t(KIND_LABELS[ch.kind]))}</span>`;
+      const words = wordCount(ch.blocks);
+      const classes = [i === state.selected ? "selected" : "", ch.kind === "part" ? "part" : ""].join(" ").trim();
+      return `<li data-index="${i}" class="${classes}">
         <span class="ch-title">${esc(chapterLabel(i))}</span>${kind}
-        <span class="ch-words">${t("{n} mots", { n: num(wordCount(ch.blocks)) })}</span></li>`;
+        ${ch.kind === "part" && words === 0 ? "" : `<span class="ch-words">${t("{n} mots", { n: num(words) })}</span>`}</li>`;
     })
     .join("");
   const total = book.chapters.reduce((n, ch) => n + wordCount(ch.blocks), 0);
@@ -295,7 +297,7 @@ function renderChapterProps() {
   ($("ch-kind") as HTMLSelectElement).value = ch.kind;
   const numbered = $("ch-numbered") as HTMLInputElement;
   numbered.checked = ch.numbered;
-  numbered.disabled = ch.kind !== "chapter";
+  numbered.disabled = ch.kind !== "chapter" && ch.kind !== "part";
 }
 
 function selectChapter(index: number) {
@@ -318,6 +320,7 @@ function renderInspector() {
   const s = book.settings;
   ($("set-theme") as HTMLSelectElement).value = s.theme;
   $("theme-desc").textContent = state.catalog?.themes.find((t) => t.id === s.theme)?.description ?? "";
+  ($("set-font") as HTMLSelectElement).value = s.font ?? "";
   ($("set-trim") as HTMLSelectElement).value = s.trim;
   ($("set-size") as HTMLInputElement).value = String(s.font_size_pt);
   ($("set-smart") as HTMLInputElement).checked = s.typography.smart_quotes;
@@ -355,6 +358,8 @@ function showTab(tab: Tab) {
   document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tab);
   });
+  // Un autre onglet se lit depuis le haut, même si on avait défilé dans l'aperçu.
+  if ($(`tab-${tab}`).hidden) $("inspector").scrollTop = 0;
   for (const t of TABS) $(`tab-${t}`).hidden = t !== tab;
   $("inspector").classList.toggle("wide", tab === "preview" || tab === "cover");
   schedulePreview(0);
@@ -1431,6 +1436,48 @@ async function exportFile(kind: "epub" | "pdf") {
   }
 }
 
+/** Chapitres qui ont du texte, prologue compris (comme `chapter_count` dans sample.rs). */
+function sampleChapterCount(book: Book): number {
+  return book.chapters.filter((c) => c.kind === "chapter" && wordCount(c.blocks) > 0).length;
+}
+
+async function openSampleDialog() {
+  const book = state.book;
+  if (!book) return;
+  const total = sampleChapterCount(book);
+  if (total < 2) {
+    await message(t("Il faut au moins deux chapitres pour faire un extrait."), { title: t("Extrait gratuit") });
+    return;
+  }
+  const input = $("sa-chapters") as HTMLInputElement;
+  input.max = String(total - 1);
+  input.value = String(Math.min(Number(input.value) || 3, total - 1));
+  $("sa-count").textContent = t("Le livre compte {n} chapitres.", { n: total });
+  ($("sample-dialog") as HTMLDialogElement).showModal();
+}
+
+async function exportSample() {
+  const book = state.book;
+  const input = $("sa-chapters") as HTMLInputElement;
+  if (!book || !input.reportValidity()) return;
+  const chapters = Number(input.value);
+  const url = ($("sa-url") as HTMLInputElement).value.trim() || null;
+  const ext = document.querySelector<HTMLInputElement>('input[name="sa-format"]:checked')!.value;
+  ($("sample-dialog") as HTMLDialogElement).close();
+  const path = await save({
+    defaultPath: withExtension(state.projectPath, book.metadata.title, ext).replace(/\.\w+$/, `-${t("extrait")}.${ext}`),
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+  });
+  if (!path) return;
+  try {
+    setStatus(t("Création de l’extrait…"));
+    await api.exportSample(path, book, chapters, url);
+    setStatus(t("Extrait créé : {name}", { name: baseName(path) }));
+  } catch (e) {
+    await showError(e);
+  }
+}
+
 /** Document Word pour la relecture ; il peut devenir le manuscrit du livre. */
 async function exportWord() {
   const book = state.book;
@@ -1640,6 +1687,28 @@ function addChapter() {
   ($("ch-title") as HTMLInputElement).select();
 }
 
+/** Ajoute, avant la section choisie, la page qui ouvre une nouvelle partie. */
+function addPart() {
+  const book = state.book;
+  if (!book) return;
+  const part: Chapter = {
+    id: newChapterId(book),
+    kind: "part",
+    title: null,
+    subtitle: null,
+    numbered: true,
+    blocks: [{ type: "paragraph", inlines: [] }],
+  };
+  change(null, () => {
+    const chapters = book.chapters.slice();
+    chapters.splice(state.selected, 0, part);
+    book.chapters = chapters;
+  });
+  selectChapter(state.selected);
+  ($("ch-title") as HTMLInputElement).focus();
+  setStatus(t("Partie ajoutée. Les chapitres qui suivent lui appartiennent ; son titre est facultatif."));
+}
+
 /** Coupe le chapitre au paragraphe qui contient le curseur. */
 function splitChapter() {
   const book = state.book;
@@ -1719,6 +1788,8 @@ function runAction(id: string) {
     case "export-docx":
       if (!state.book) return;
       return void ($("word-dialog") as HTMLDialogElement).showModal();
+    case "export-sample":
+      return void openSampleDialog();
     case "save":
       return void saveProject();
     case "save-as":
@@ -1782,6 +1853,7 @@ function fillSelects() {
   fill("cv-paper", Object.entries(PAPER_LABELS).map(([k, v]) => [k, t(v)]));
   if (state.catalog) {
     fill("set-theme", state.catalog.themes.map((th) => [th.id, th.name]));
+    fill("set-font", [["", t("Celle du thème")], ...state.catalog.fonts.map((f): [string, string] => [f.id, f.name])]);
     fill("set-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
   }
 }
@@ -1824,11 +1896,16 @@ function wire() {
   $("wd-ok").onclick = () => void exportWord();
   $("wd-cancel").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
   $("wd-close").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
+  $("btn-sample").onclick = () => runAction("export-sample");
+  $("sa-ok").onclick = () => void exportSample();
+  $("sa-cancel").onclick = () => ($("sample-dialog") as HTMLDialogElement).close();
+  $("sa-close").onclick = () => ($("sample-dialog") as HTMLDialogElement).close();
   $("btn-epub").onclick = () => runAction("export-epub");
   $("btn-pdf").onclick = () => runAction("export-pdf");
   $("btn-undo").onclick = () => runAction("undo");
   $("btn-redo").onclick = () => runAction("redo");
   $("btn-add").onclick = addChapter;
+  $("btn-add-part").onclick = addPart;
   $("btn-up").onclick = () => moveChapter(-1);
   $("btn-down").onclick = () => moveChapter(1);
   $("btn-delete").onclick = deleteChapter;
@@ -1887,6 +1964,13 @@ function wire() {
   $("set-theme").addEventListener("change", (e) => {
     change(null, () => (s().theme = (e.target as HTMLSelectElement).value));
     renderInspector();
+  });
+  $("set-font").addEventListener("change", (e) => {
+    const font = (e.target as HTMLSelectElement).value;
+    change(null, () => {
+      if (font) s().font = font;
+      else delete s().font;
+    });
   });
   $("set-trim").addEventListener("change", (e) => {
     change(null, () => (s().trim = (e.target as HTMLSelectElement).value));

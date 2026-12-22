@@ -80,7 +80,8 @@ d'ouvrir un fichier d'une version de format plus récente que la sienne.
 
 | Champ | Valeurs |
 |---|---|
-| `theme` | `classique`, `moderne` |
+| `theme` | `classique`, `moderne`, `aldin`, `conte`, `suspense` |
+| `font` | Police du texte imprimé : `libertinus`, `eb-garamond`, `alegreya`, `spectral`. Absent : celle du thème. |
 | `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5` |
 | `font_size_pt` | de 8 à 16 |
 | `typography.smart_quotes` | guillemets et apostrophes courbes, tirets, points de suspension |
@@ -110,11 +111,16 @@ entier sans rien casser.
 
 ## Sections (`chapters`)
 
-`kind` vaut `chapter`, `dedication`, `epigraph`, `foreword`, `preface`,
+`kind` vaut `chapter`, `part`, `dedication`, `epigraph`, `foreword`, `preface`,
 `afterword`, `acknowledgments`, `about_author` ou `also_by`.
 
 - Seuls les `chapter` avec `numbered: true` reçoivent « Chapitre N ».
   Un prologue est un `chapter` avec `numbered: false`.
+- Une `part` est la page qui ouvre une partie. Avec `numbered: true`, elle reçoit
+  « Première partie », selon une numérotation à part ; celle des chapitres se
+  poursuit d'une partie à l'autre. Les sections qui suivent lui appartiennent,
+  jusqu'à la partie suivante ou aux pages de fin (`afterword`, `acknowledgments`,
+  `about_author`, `also_by`). Ses `blocks`, facultatifs, sont centrés sous le titre.
 - Les `dedication` et `epigraph` n'ont pas de titre visible. Placées en tête
   de livre, elles passent avant la table des matières.
 
@@ -180,6 +186,6 @@ Une section sans `origin` a été créée dans Manuce : un réimport la conserve
 À l'export, `manuce-core` produit une structure dérivée (`RenderData`, voir
 `export/prepare.rs`) que reçoivent les thèmes Typst : `meta`, `labels`,
 `layout` (dimensions en millimètres), `pages`, `lead` (dédicaces en tête),
-`chapters` (avec `label`, `number`, `toc`, `first_body`) et `scene_break`.
+`chapters` (avec `label`, `number`, `toc`, `first_body`, `in_part`), `scene_break`, `font` et `has_parts`.
 Le premier mot de chaque chapitre y est isolé dans un fragment marqué
 `lead: true`, que le thème peut composer en petites capitales.

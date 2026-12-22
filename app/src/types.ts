@@ -33,6 +33,7 @@ export type Block =
 
 export type ChapterKind =
   | "chapter"
+  | "part"
   | "dedication"
   | "epigraph"
   | "foreword"
@@ -96,6 +97,8 @@ export type SceneBreakStyle =
 
 export interface Settings {
   theme: string;
+  /** Police du texte imprimé (absente : celle du thème). */
+  font?: string | null;
   trim: string;
   font_size_pt: number;
   typography: { smart_quotes: boolean; french_spacing: boolean | null };
@@ -217,12 +220,14 @@ export interface PrintReport {
 
 export interface Catalog {
   themes: { id: string; name: string; description: string }[];
+  fonts: { id: string; name: string }[];
   trims: { id: string; label: string }[];
   stores: { id: StoreId; name: string }[];
 }
 
 export const KIND_LABELS: Record<ChapterKind, string> = {
   chapter: tn("Chapitre"),
+  part: tn("Partie"),
   dedication: tn("Dédicace"),
   epigraph: tn("Épigraphe"),
   foreword: tn("Avant-propos"),

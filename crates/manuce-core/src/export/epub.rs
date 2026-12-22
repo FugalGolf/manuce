@@ -179,6 +179,7 @@ fn semantics(kind: ChapterKind) -> (&'static str, Option<(&'static str, &'static
     use ChapterKind::*;
     match kind {
         Chapter => ("bodymatter", Some(("chapter", "doc-chapter"))),
+        Part => ("bodymatter", Some(("part", "doc-part"))),
         Dedication => ("frontmatter", Some(("dedication", "doc-dedication"))),
         Epigraph => ("frontmatter", Some(("epigraph", "doc-epigraph"))),
         Foreword => ("frontmatter", Some(("foreword", "doc-foreword"))),
@@ -193,6 +194,7 @@ fn kind_class(kind: ChapterKind) -> &'static str {
     use ChapterKind::*;
     match kind {
         Chapter => "chapter",
+        Part => "part",
         Dedication => "dedication",
         Epigraph => "epigraph",
         Foreword => "foreword",
@@ -274,13 +276,36 @@ struct Entry {
     href: String,
     title: String,
     in_toc: bool,
+    /// Appartient à la partie qui précède.
+    in_part: bool,
     landmark: Option<&'static str>,
+}
+
+/// Entrées de la table des matières : celles du premier niveau, chacune avec
+/// les chapitres qui en dépendent (ceux d'une partie).
+fn toc_groups(entries: &[Entry]) -> Vec<(&Entry, Vec<&Entry>)> {
+    let mut groups: Vec<(&Entry, Vec<&Entry>)> = Vec::new();
+    for e in entries.iter().filter(|e| e.in_toc) {
+        match groups.last_mut() {
+            Some((_, chapters)) if e.in_part => chapters.push(e),
+            _ => groups.push((e, Vec::new())),
+        }
+    }
+    groups
 }
 
 fn nav_document(data: &RenderData, entries: &[Entry]) -> String {
     let mut toc = String::new();
-    for e in entries.iter().filter(|e| e.in_toc) {
-        toc.push_str(&format!("<li><a href=\"{}\">{}</a></li>\n", e.href, esc(&e.title)));
+    for (part, chapters) in toc_groups(entries) {
+        toc.push_str(&format!("<li><a href=\"{}\">{}</a>", part.href, esc(&part.title)));
+        if !chapters.is_empty() {
+            toc.push_str("\n<ol>\n");
+            for e in chapters {
+                toc.push_str(&format!("<li><a href=\"{}\">{}</a></li>\n", e.href, esc(&e.title)));
+            }
+            toc.push_str("</ol>\n");
+        }
+        toc.push_str("</li>\n");
     }
     let mut landmarks =
         format!("<li><a epub:type=\"toc\" href=\"nav.xhtml#toc\">{}</a></li>\n", esc(&data.labels.contents));
@@ -307,18 +332,28 @@ fn nav_document(data: &RenderData, entries: &[Entry]) -> String {
 
 fn ncx(data: &RenderData, entries: &[Entry]) -> String {
     let mut points = String::new();
-    for (i, e) in entries.iter().filter(|e| e.in_toc).enumerate() {
-        points.push_str(&format!(
-            "<navPoint id=\"np{n}\" playOrder=\"{n}\"><navLabel><text>{}</text></navLabel><content src=\"{}\"/></navPoint>\n",
+    let mut n = 0;
+    let mut open = |e: &Entry| {
+        n += 1;
+        format!(
+            "<navPoint id=\"np{n}\" playOrder=\"{n}\"><navLabel><text>{}</text></navLabel><content src=\"{}\"/>",
             esc(&e.title),
             e.href,
-            n = i + 1
-        ));
+        )
+    };
+    let groups = toc_groups(entries);
+    let depth = if groups.iter().any(|(_, chapters)| !chapters.is_empty()) { 2 } else { 1 };
+    for (part, chapters) in groups {
+        points.push_str(&open(part));
+        for e in chapters {
+            points.push_str(&format!("\n{}</navPoint>", open(e)));
+        }
+        points.push_str("</navPoint>\n");
     }
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <ncx xmlns=\"http://www.daisy.org/z3986/2005/ncx/\" version=\"2005-1\" xml:lang=\"{}\">\n\
-         <head><meta name=\"dtb:uid\" content=\"{}\"/><meta name=\"dtb:depth\" content=\"1\"/>\
+         <head><meta name=\"dtb:uid\" content=\"{}\"/><meta name=\"dtb:depth\" content=\"{depth}\"/>\
          <meta name=\"dtb:totalPageCount\" content=\"0\"/><meta name=\"dtb:maxPageNumber\" content=\"0\"/></head>\n\
          <docTitle><text>{}</text></docTitle>\n<navMap>\n{points}</navMap>\n</ncx>\n",
         esc(&data.meta.language_tag),
@@ -369,7 +404,7 @@ fn opf(data: &RenderData, entries: &[Entry], nav_in_spine_after: Option<usize>, 
         ("schema:accessibilityFeature", "tableOfContents"),
         ("schema:accessibilityFeature", "readingOrder"),
         ("schema:accessibilityHazard", "none"),
-        ("schema:accessibilitySummary", "Livre entièrement textuel, avec table des matières et titres structurés."),
+        ("schema:accessibilitySummary", &esc(&data.labels.accessibility)),
     ] {
         meta.push_str(&format!("<meta property=\"{prop}\">{value}</meta>\n"));
     }
@@ -447,6 +482,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/cover.xhtml".into(),
                 title: data.labels.cover.clone(),
                 in_toc: false,
+                in_part: false,
                 landmark: Some("cover"),
             },
             xhtml(&data, &data.labels.cover, "cover", &body, "../css/style.css"),
@@ -459,6 +495,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/titlepage.xhtml".into(),
                 title: data.meta.title.clone(),
                 in_toc: false,
+                in_part: false,
                 landmark: None,
             },
             xhtml(&data, &data.meta.title, "frontmatter", &title_page(&data), "../css/style.css"),
@@ -471,6 +508,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
                 href: "text/copyright.xhtml".into(),
                 title: "Copyright".into(),
                 in_toc: false,
+                in_part: false,
                 landmark: None,
             },
             xhtml(&data, "Copyright", "frontmatter", &copyright_page(&data), "../css/style.css"),
@@ -480,7 +518,14 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
         let title = ch.toc_title().unwrap_or(&data.meta.title).to_string();
         let html = xhtml(&data, &title, "frontmatter", &chapter_section(ch, &data), "../css/style.css");
         files.push((
-            Entry { id: ch.id.clone(), href: format!("text/{}.xhtml", ch.id), title, in_toc: ch.toc, landmark: None },
+            Entry {
+                id: ch.id.clone(),
+                href: format!("text/{}.xhtml", ch.id),
+                title,
+                in_toc: ch.toc,
+                in_part: false,
+                landmark: None,
+            },
             html,
         ));
     }
@@ -489,16 +534,23 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
     let mut body_marked = false;
     for ch in &data.chapters {
         let (body_type, _) = semantics(ch.kind);
-        let title = ch.toc_title().unwrap_or(&data.meta.title).to_string();
+        let title = ch.nav_title(&data.meta.lang).unwrap_or_else(|| data.meta.title.clone());
         let html = xhtml(&data, &title, body_type, &chapter_section(ch, &data), "../css/style.css");
-        let landmark = if !body_marked && ch.kind == ChapterKind::Chapter {
+        let landmark = if !body_marked && matches!(ch.kind, ChapterKind::Chapter | ChapterKind::Part) {
             body_marked = true;
             Some("bodymatter")
         } else {
             None
         };
         files.push((
-            Entry { id: ch.id.clone(), href: format!("text/{}.xhtml", ch.id), title, in_toc: ch.toc, landmark },
+            Entry {
+                id: ch.id.clone(),
+                href: format!("text/{}.xhtml", ch.id),
+                title,
+                in_toc: ch.toc,
+                in_part: ch.in_part,
+                landmark,
+            },
             html,
         ));
     }
@@ -510,6 +562,7 @@ pub fn export_epub_for(book: &Book, store: Option<Store>) -> Result<Vec<u8>, Err
             href: e.href.clone(),
             title: e.title.clone(),
             in_toc: e.in_toc,
+            in_part: e.in_part,
             landmark: e.landmark,
         })
         .collect();

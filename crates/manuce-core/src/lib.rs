@@ -21,6 +21,7 @@ pub mod images;
 pub mod import;
 pub mod model;
 pub mod reimport;
+pub mod sample;
 pub mod themes;
 pub mod typography;
 pub mod versions;
@@ -48,6 +49,8 @@ pub enum Error {
     Format(String),
     #[error("{}", tr!("image de couverture : {error}", error = .0))]
     Image(String),
+    #[error("{}", tr!("extrait : {error}", error = .0))]
+    Sample(String),
     #[error("{}", tr!("thème inconnu : {error}", error = .0))]
     UnknownTheme(String),
     #[error("{}", tr!("la mise en page PDF a échoué :\n{error}", error = .0))]

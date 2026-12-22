@@ -32,7 +32,7 @@
     html { scroll-behavior: smooth; }
     body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
     a { color: var(--rust); }
-    img { max-width: 100%; display: block; }
+    img { max-width: 100%; height: auto; display: block; }
     .wrap { width: min(1120px, 92vw); margin: 0 auto; }
 
     /* Langue : on n'affiche que les textes de la langue choisie. */
@@ -67,17 +67,18 @@
     section h2 { font: italic 600 2.2rem/1.15 var(--serif); margin: 0 0 10px; text-align: center; }
     section p.sub { text-align: center; color: var(--muted); margin: 0 auto 36px; max-width: 620px; }
 
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 18px; }
     .card h3 { font: italic 600 1.3rem/1.2 var(--serif); margin: 0 0 8px; color: var(--rust); }
     .card p { margin: 0; color: #4b403a; font-size: 0.97rem; }
 
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 8px; }
     .pair figure { margin: 0; }
+    figure.themes { margin: 34px 0 0; }
     /* Les images de ce bloc ont déjà leur fond et leur ombre. */
-    .pair .shot { margin: 0; box-shadow: none; background: transparent; border-radius: 0; }
+    .pair .shot, .themes .shot { margin: 0; box-shadow: none; background: transparent; border-radius: 0; }
     .table-scroll { overflow-x: auto; border-radius: 12px; }
-    .pair figcaption { text-align: center; color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
+    .pair figcaption, .themes figcaption { text-align: center; color: var(--muted); font-size: 0.9rem; margin-top: 10px; }
 
     table.compare { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: 0.97rem; }
     .compare th, .compare td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -145,8 +146,8 @@
         <span lang="fr">Version <span class="version">0.5</span> · GPL-3.0 · Une alternative à Vellum et Atticus</span>
       </p>
       <div class="shot">
-        <img lang="en" src="img/editor-en.png" alt="Manuce: chapters on the left, the text editor in the middle, the book settings on the right" width="1320" height="860">
-        <img lang="fr" src="img/editor-fr.png" alt="Manuce : les chapitres à gauche, l'éditeur au centre, les réglages du livre à droite" width="1320" height="860">
+        <img lang="en" src="img/editor-en.png" alt="Manuce: chapters on the left, the text editor in the middle, the finished pages on the right" width="1320" height="860">
+        <img lang="fr" src="img/editor-fr.png" alt="Manuce : les chapitres à gauche, l'éditeur au centre, les pages composées à droite" width="1320" height="860">
       </div>
     </div>
 
@@ -159,8 +160,8 @@
       <div class="grid">
         <div class="card">
           <h3><span lang="en">A clean import</span><span lang="fr">Un import propre</span></h3>
-          <p lang="en">Chapters, scene breaks, dedication, acknowledgments, italics, links and footnotes are recognised in your .docx. Change the manuscript later and reimport it without losing your settings.</p>
-          <p lang="fr">Chapitres, changements de scène, dédicace, remerciements, italiques, liens et notes sont reconnus dans votre .docx. Modifiez le manuscrit plus tard et réimportez-le sans perdre vos réglages.</p>
+          <p lang="en">Parts, chapters, scene breaks, dedication, acknowledgments, italics, links and footnotes are recognised in your .docx. Change the manuscript later and reimport it without losing your settings.</p>
+          <p lang="fr">Parties, chapitres, changements de scène, dédicace, remerciements, italiques, liens et notes sont reconnus dans votre .docx. Modifiez le manuscrit plus tard et réimportez-le sans perdre vos réglages.</p>
         </div>
         <div class="card">
           <h3><span lang="en">Careful typography</span><span lang="fr">Une typographie soignée</span></h3>
@@ -193,11 +194,24 @@
           <p lang="fr">Exportez un .docx propre avec de vraies notes de bas de page, puis réimportez les corrections, modifications suivies comprises, en gardant votre mise en page.</p>
         </div>
         <div class="card">
+          <h3><span lang="en">A free sample</span><span lang="fr">Un extrait gratuit</span></h3>
+          <p lang="en">The first chapters as an EPUB or a PDF, with a “To be continued” page linking to the full book: ready for your website or newsletter.</p>
+          <p lang="fr">Les premiers chapitres en EPUB ou en PDF, avec une page « À suivre » qui mène au livre complet : prêt pour votre site ou votre lettre d'information.</p>
+        </div>
+        <div class="card">
           <h3><span lang="en">Never lose your work</span><span lang="fr">Ne jamais rien perdre</span></h3>
           <p lang="en">Autosave, a recovery copy and dated versions to go back to yesterday. An open, documented file format: you are never locked in.</p>
           <p lang="fr">Enregistrement automatique, copie de secours et versions datées pour revenir à hier. Un format de fichier ouvert et documenté : vous n'êtes jamais prisonnier.</p>
         </div>
       </div>
+
+      <figure class="themes">
+        <div class="shot">
+          <img lang="en" src="img/themes-en.png" alt="The same chapter opening in the five themes: Classic, Modern, Aldine, Storybook, Suspense" width="1320" height="463" loading="lazy">
+          <img lang="fr" src="img/themes-fr.png" alt="La même ouverture de chapitre dans les cinq thèmes : Classique, Moderne, Aldin, Conte, Suspense" width="1320" height="463" loading="lazy">
+        </div>
+        <figcaption><span lang="en">One chapter, five themes</span><span lang="fr">Un même chapitre, cinq thèmes</span></figcaption>
+      </figure>
 
       <div class="pair" style="margin-top: 34px">
         <figure>
@@ -267,7 +281,7 @@
           </tr>
           <tr>
             <th><span lang="en">Number of themes</span><span lang="fr">Nombre de thèmes</span></th>
-            <td class="us"><span lang="en">2 for now</span><span lang="fr">2 pour l'instant</span></td>
+            <td class="us"><span lang="en">5, with 4 book fonts</span><span lang="fr">5, avec 4 polices de texte</span></td>
             <td><span lang="en">Many</span><span lang="fr">Beaucoup</span></td>
             <td><span lang="en">Many</span><span lang="fr">Beaucoup</span></td>
           </tr>

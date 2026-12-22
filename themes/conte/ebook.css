@@ -1,0 +1,19 @@
+/* Thème « Conte » : titre entre deux filets doubles. */
+
+.chapter-number {
+  font-size: 1.05em;
+  font-style: italic;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+h1.chapter-title {
+  font-size: 1.65em;
+  font-weight: bold;
+  margin: 0 12%;
+  padding: 0.55em 0;
+  border-top: 3px double;
+  border-bottom: 3px double;
+}
+
+.subhead { font-style: normal; font-weight: bold; }

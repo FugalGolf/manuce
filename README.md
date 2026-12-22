@@ -33,7 +33,7 @@ print cover with the right spine width. Your files stay on your computer.
 ## What it does
 
 **Import and edit**
-- Imports `.docx` and `.md` and guesses the structure: chapters (Word heading
+- Imports `.docx` and `.md` and guesses the structure: parts, chapters (Word heading
   styles, or lines like “Chapter 3”), scene breaks, dedication, prologue,
   acknowledgments, “About the Author”, “Also by”. Italics, bold, small caps,
   centring, quotations, links and footnotes are kept.
@@ -51,14 +51,18 @@ print cover with the right spine width. Your files stay on your computer.
   heads, inside margin adjusted to the page count (KDP rules).
 - Drop caps over 2 or 3 lines and a choice of scene-break ornaments
   (* * *, ⁂, ❧, • • •, ◆, rule or blank line).
-- Six trim sizes (5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 in, 13 × 20 cm, A5) and two
-  themes. More themes are the top item on the [roadmap](ROADMAP.md).
+- Six trim sizes (5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 in, 13 × 20 cm, A5) and five
+  themes, with four book fonts (Libertinus, EB Garamond, Alegreya, Spectral).
+- **Parts** (“Part One”) with their own page, and chapters nested under them in
+  the table of contents.
 
 **Publish**
 - EPUB 3 that passes EPUBCheck, with table of contents, accessibility metadata
   and Kindle compatibility; footnotes open as pop-ups.
 - **Store links**: one “Read book 2” link that points to Amazon in the Kindle
   EPUB, to Kobo in the Kobo EPUB… one EPUB per store in a single export.
+- **Free sample**: the first chapters as an EPUB or a PDF, with a link to the
+  full book, for your website or newsletter.
 - **Print cover**: spine width from page count and paper, bleed, free barcode
   area; full cover PDF ready for KDP, or a template for your designer.
 - **Pre-publication check**: wrong ISBN, missing metadata, placeholder text
@@ -71,6 +75,10 @@ print cover with the right spine width. Your files stay on your computer.
 - Autosave, a recovery copy, and dated versions (go back to yesterday).
 - An open project format (`.manuce`, documented JSON): you are never locked in.
 - Interface in English and French.
+
+<p align="center">
+  <img src="docs/images/themes-en.png" alt="The same chapter in the five themes: Classic, Modern, Aldine, Storybook and Suspense" width="860">
+</p>
 
 <p align="center">
   <img src="docs/images/print-en.png" alt="Two facing pages of the print PDF, with a drop cap and a scene ornament" width="420">
@@ -99,6 +107,7 @@ manuce import manuscript.docx                   # creates manuscript.manuce (edi
 manuce info book.manuce                         # detected structure, word count
 manuce build book.manuce --pdf --theme moderne --format 6x9
 manuce build book.manuce --epub --boutique toutes   # one EPUB per store
+manuce extrait book.manuce --chapitres 3 --lien https://…   # free sample
 manuce couverture book.manuce --image cover.jpg --papier creme
 manuce verifier book.manuce                     # pre-publication check
 manuce word book.manuce --reference             # .docx for the proofreader

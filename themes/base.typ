@@ -76,13 +76,15 @@
   let cap = measure(text(top-edge: "cap-height", bottom-edge: "baseline", "H")).height
   let leading = par.leading.to-absolute()
   let height = cap + (lines - 1) * (leading + cap)
-  let big = (style.drop-cap)(text(
-    size: text.size * (height / cap),
+  // Le thème peut composer la lettrine dans une autre police, aux capitales plus ou moins hautes.
+  let initial(size, body) = (style.drop-cap)(text(
+    size: size,
     top-edge: "cap-height",
     bottom-edge: "baseline",
     hyphenate: false,
-    letter,
+    body,
   ))
+  let big = initial(text.size * (height / measure(initial(text.size, "H")).height), letter)
   let letter-w = measure(big).width + 0.12 * text.size
   let avail = size.width - letter-w
 
@@ -182,17 +184,29 @@
 
 #let starts-section(p) = query(<manuce-mark>).any(m => m.value == "start" and m.location().page() == p)
 
+/// Les pages de partie n'ont pas de numéro (les blanches non plus).
+#let is-part-page(p) = query(<manuce-part>).any(m => m.location().page() == p)
+
 #let body-start() = {
   let found = query(<manuce-body>)
   if found.len() == 0 { none } else { found.first().location().page() }
 }
+
+/// Titre de section dans la structure du PDF : un chapitre d'une partie est
+/// au niveau 2, sous le titre de la partie.
+#let section-title(ch, title) = heading(
+  level: if ch.in_part { 2 } else { 1 },
+  outlined: ch.toc,
+  bookmarked: ch.toc,
+  title,
+)
 
 /// Le titre de chapitre, sous forme de `heading` pour les signets PDF et la
 /// table des matières. Son apparence est réglée par `style.heading-show`.
 #let chapter-heading(ch) = {
   let title = if ch.title != none { ch.title } else { ch.label }
   if title != none {
-    heading(level: 1, outlined: ch.toc, bookmarked: ch.toc, title)
+    section-title(ch, title)
   }
 }
 
@@ -227,6 +241,27 @@
     }
     v(2.4em)
   },
+  // Page qui ouvre une partie. Le titre suit `part-heading-show`.
+  part-heading-show: it => {
+    set par(justify: false, first-line-indent: 0pt)
+    align(center, text(size: 2.1em, weight: "regular", hyphenate: false, it.body))
+  },
+  part-head: (ch, data) => {
+    v(30%)
+    if ch.label != none and ch.title != none {
+      align(center, text(size: 0.95em, tracking: 0.22em, upper(ch.label)))
+      v(1.1em)
+    }
+    chapter-heading(ch)
+    if ch.subtitle != none {
+      v(0.7em)
+      align(center, emph(ch.subtitle))
+    }
+  },
+  // Lignes placées sous le titre d'une partie (épigraphe, lieu, date).
+  part-text: body => pad(x: 12%, align(center, body)),
+  // Entrée d'une partie dans la table des matières.
+  part-entry: it => block(above: 1.3em, below: 0.7em, smallcaps(it)),
   subhead: body => block(above: 1.6em, below: 0.9em, sticky: true, width: 100%, {
     set par(justify: false, first-line-indent: 0pt)
     align(center, emph(body))
@@ -272,7 +307,18 @@
     align(center, text(size: 1.35em, data.labels.contents))
     v(2em)
     set par(justify: false, first-line-indent: 0pt)
-    outline(title: none, target: heading.where(level: 1))
+    if data.has_parts {
+      // Les parties se distinguent des chapitres, en retrait dessous.
+      show outline.entry.where(level: 1): it => {
+        let part = query(selector(<manuce-part>).before(it.element.location())).any(m => (
+          m.location().page() == it.element.location().page()
+        ))
+        if part { (data.part_entry)(it) } else { it }
+      }
+      outline(title: none, indent: 1.2em, target: heading.where(level: 1).or(heading.where(level: 2)))
+    } else {
+      outline(title: none, target: heading.where(level: 1))
+    }
   },
 )
 
@@ -297,7 +343,7 @@
 #let toc-section(data, style) = {
   pagebreak(to: "odd", weak: true)
   mark-start
-  (style.toc)(data)
+  (style.toc)(data + (part_entry: style.part-entry))
   mark-end
 }
 
@@ -312,6 +358,29 @@
   counter(footnote).update(0)
   (style.chapter-head)(ch, data)
   render-blocks(ch.blocks, data, style, drop: ch.drop_cap and data.drop_cap_lines > 0)
+  mark-end
+}
+
+/// Page de partie : le titre, et éventuellement quelques lignes centrées
+/// (une épigraphe, un lieu, une date).
+#let part-section(ch, data, style) = {
+  pagebreak(to: "odd", weak: true)
+  if ch.first_body {
+    counter(page).update(1)
+    [#metadata("body") <manuce-body>]
+  }
+  mark-start
+  [#metadata("part") <manuce-part>]
+  {
+    show heading: style.part-heading-show
+    (style.part-head)(ch, data)
+  }
+  if ch.blocks.len() > 0 {
+    v(3em)
+    set par(justify: false, first-line-indent: 0pt)
+    set text(style: "italic")
+    (style.part-text)(render-blocks(ch.blocks, data, style))
+  }
   mark-end
 }
 
@@ -340,7 +409,7 @@
     footer: context {
       let p = here().page()
       let start = body-start()
-      if start == none or p < start or p in blank-pages() {
+      if start == none or p < start or p in blank-pages() or is-part-page(p) {
         none
       } else {
         (style.folio)(counter(page).display(), starts-section(p), calc.even(p))
@@ -348,7 +417,8 @@
     },
   )
   set text(
-    font: style.font,
+    // La police choisie par l'auteur l'emporte sur celle du thème.
+    font: if data.font != none { (data.font, "Libertinus Serif") } else { style.font },
     size: L.font_size_pt * 1pt,
     lang: data.meta.lang,
     region: data.meta.region,
@@ -358,6 +428,7 @@
   set par(justify: true, leading: style.leading, spacing: style.leading, first-line-indent: style.indent)
   set heading(numbering: none)
   show heading.where(level: 1): style.heading-show
+  show heading.where(level: 2): style.heading-show
   // Notes de bas de page : filet court, texte plus petit, sans retrait.
   set footnote.entry(separator: line(length: 22%, stroke: 0.4pt), gap: 0.45em, clearance: 1.1em)
   show footnote.entry: set text(size: 0.8em)
@@ -370,6 +441,8 @@
   for ch in data.chapters {
     if ch.kind == "dedication" or ch.kind == "epigraph" {
       ornamental-section(ch, data, style)
+    } else if ch.kind == "part" {
+      part-section(ch, data, style)
     } else {
       chapter-section(ch, data, style)
     }

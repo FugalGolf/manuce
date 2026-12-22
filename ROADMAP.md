@@ -40,14 +40,17 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 - [x] Liens propres à chaque revendeur (Amazon, Kobo, Apple…) dans un même projet, un EPUB par boutique
 - [x] Notes de bas de page (import Word et Markdown, PDF en bas de page, EPUB en fenêtre)
 - [ ] Option « notes en fin de chapitre / de livre » pour l'imprimé
-- [ ] Parties (« Première partie ») au-dessus des chapitres
-- [ ] Polices libres embarquées (EB Garamond, Crimson Pro, Source Serif…) et polices du système
-- [ ] Plus de thèmes (contributions bienvenues)
+- [x] Parties (« Première partie ») au-dessus des chapitres
+- [x] Polices libres embarquées (EB Garamond, Alegreya, Spectral)
+- [ ] Polices du système
+- [x] Trois nouveaux thèmes : Aldin, Conte, Suspense
+- [ ] Encore plus de thèmes (contributions bienvenues)
 
 ## 0.4 — confort et diffusion
 
 - [ ] Aperçu côte à côte : liseuse (Kindle, Kobo, téléphone) et imprimé
-- [ ] Coffrets (plusieurs livres en un), extraits « premier chapitre gratuit »
+- [x] Extrait gratuit (premiers chapitres, avec une page « À suivre »)
+- [ ] Coffrets (plusieurs livres en un)
 - [ ] Gros caractères (édition « large print »)
 - [x] Interface en anglais (catalogue partagé `i18n/*.json`)
 - [ ] Autres langues d'interface (contributions bienvenues)

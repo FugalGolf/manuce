@@ -1,0 +1,32 @@
+/* Thème « Suspense » : titres en capitales étroites, à gauche, filet épais. */
+
+.chapter-head {
+  text-align: left;
+  margin: 2.5em 0 2em;
+}
+
+.chapter-head::after {
+  content: "";
+  display: block;
+  width: 3.2em;
+  margin-top: 0.9em;
+  border-top: 3px solid;
+}
+
+.chapter-number,
+h1.chapter-title,
+h1.book-title,
+.subhead,
+span.dropcap {
+  font-family: "Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+  font-weight: bold;
+}
+
+.chapter-number { text-align: left; font-size: 1em; letter-spacing: 0.1em; }
+h1.chapter-title { text-align: left; font-size: 1.75em; text-transform: uppercase; letter-spacing: 0.03em; }
+h1.book-title { text-transform: uppercase; }
+.chapter-subtitle { text-align: left; }
+.lead { font-variant: normal; font-weight: bold; letter-spacing: 0; }
+.subhead { font-style: normal; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; }
+
+section.part, section.part p, section.part .chapter-number { text-align: left; }
