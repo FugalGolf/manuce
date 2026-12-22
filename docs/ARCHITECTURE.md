@@ -147,7 +147,7 @@ d'échappement, même avec des `#`, `*` ou `$` dans le texte.
 
 | Fichier | Rôle |
 |---|---|
-| `app/src/main.ts` | État, rendu des panneaux, actions (sections, fichiers, aperçu). |
+| `app/src/main.ts` | État, trois espaces, actions (sections, fichiers, aperçu). |
 | `app/src/editor.ts` | Éditeur ProseMirror dont le schéma reproduit exactement les blocs du modèle : ce qu'on colle depuis Word est ramené à ce que le livre sait composer. |
 | `app/src/origin.ts` | Empreinte et début de texte des sections, mis à jour lors des coupes et fusions. Doit rester identique à `reimport.rs` (valeur de référence testée des deux côtés). |
 | `app/src/search.ts` | Rechercher / remplacer sur le modèle (toutes les sections, titres compris), avec repli des majuscules et des accents caractère pour caractère pour que les positions restent valables. |
@@ -161,10 +161,21 @@ de secours (dossier de données de l'application, `recuperation/`), proposée au
 prochain lancement si Manuce s'est fermé sans qu'on l'enregistre. Chaque
 enregistrement crée une version si la dernière a plus de 10 minutes.
 
-Les onglets de l'inspecteur : Livre (métadonnées), Mise en page, Couverture
-(aperçu de la couverture complète ou du gabarit), Aperçu (pages imprimées ou
-liseuse) et Vérifier (contrôle avant publication ; un clic sur un problème
-sélectionne le passage dans l'éditeur).
+L'interface a trois espaces, un par moment du travail (`showSpace`) :
+
+- **Écrire** : la liste des chapitres (repliable) et le texte ;
+- **Mettre en page** : l'intérieur (pages imprimées, gros caractères, écrans)
+  ou la couverture, en grand, avec les réglages correspondants à côté
+  (repliables). `data-for` dit pour quel aperçu un élément s'affiche ;
+- **Publier** : la fiche du livre, le contrôle avant publication (un clic sur
+  un problème y mène) et tous les exports.
+
+Le texte et les pages sont reliés : pour l'aperçu, `base.typ` pose dans la page
+un repère invisible par section et par bloc (`data.trace`), que `pdf::preview`
+relève (`places`). L'aperçu s'ouvre donc à la page du paragraphe où se trouve le
+curseur, et un clic sur une page ramène au paragraphe. Un test vérifie que ces
+repères ne changent rien aux pages. Le livre composé est gardé en mémoire
+(`PreviewCache`) : tourner les pages ne recompose rien.
 
 ## Pourquoi Tauri ?
 

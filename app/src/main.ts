@@ -38,6 +38,7 @@ import {
   PRINTER_LABELS,
   type LargePrint,
   type Picture,
+  type Place,
   type ReimportReport,
   type SceneBreakStyle,
   type Settings,
@@ -48,7 +49,12 @@ import {
   type VersionKind,
 } from "./types";
 
-const PREVIEW_PAGES = 8;
+/** Pages composées d'avance : quatre doubles pages, plus la première, seule. */
+const PREVIEW_PAGES = 9;
+
+/** Les trois moments du travail, un écran chacun. */
+type Space = "write" | "layout" | "publish";
+const SPACES: Space[] = ["write", "layout", "publish"];
 type PreviewMode = "print" | "large" | "ebook";
 
 const state = {
@@ -57,10 +63,17 @@ const state = {
   selected: 0,
   dirty: false,
   catalog: null as Catalog | null,
+  space: "write" as Space,
+  /** Dans « Mettre en page » : l'intérieur du livre ou sa couverture. */
+  part: "inside" as "inside" | "cover",
   previewMode: "print" as PreviewMode,
   /** Section montrée par l'aperçu à l'écran. */
   previewChapter: "",
+  /** Indice de la première page de la double page affichée. */
   previewFirst: 0,
+  /** Paragraphe à montrer au prochain aperçu, et position du curseur au dernier passage. */
+  previewTarget: null as { section: string; block: number } | null,
+  previewCursor: "",
   previewTimer: 0,
   listTimer: 0,
   coverTemplate: false,
@@ -214,6 +227,7 @@ function markDirty() {
 function updateTitle() {
   const name = state.projectPath ? baseName(state.projectPath) : state.book?.metadata.title || "Manuce";
   document.title = `${state.dirty ? "• " : ""}${name} — Manuce`;
+  $("btn-book").textContent = state.book?.metadata.title.trim() || t("(sans titre)");
 }
 
 function updateUndoButtons() {
@@ -256,13 +270,13 @@ function loadBook(book: Book, projectPath: string | null) {
   state.selected = 0;
   state.dirty = projectPath === null;
   state.previewFirst = 0;
+  state.previewCursor = "";
   state.coverPages = state.largePages = undefined;
   state.previewChapter = "";
   history.clear();
-  for (const id of ["sidebar", "editor", "inspector"]) $(id).hidden = false;
+  for (const id of ["btn-book", "spaces", "book-actions"]) $(id).hidden = false;
   $("empty").hidden = true;
-  for (const id of ["btn-save", "btn-versions", "btn-docx", "btn-sample", "btn-epub", "btn-pdf", "btn-reimport"])
-    ($(id) as HTMLButtonElement).disabled = false;
+  showSpace("write");
   void checkSource();
   if (!editor) {
     editor = new ChapterEditor($("editor-mount"), current().blocks, {
@@ -305,21 +319,55 @@ function chapterLabel(index: number): string {
 
 function renderList() {
   const book = state.book!;
-  $("chapter-list").innerHTML = book.chapters
+  const list = $("chapter-list");
+  const focused = list.contains(document.activeElement);
+  list.innerHTML = book.chapters
     .map((ch, i) => {
-      // Le badge n'est utile que si le titre ne dit pas déjà de quoi il s'agit.
+      // La nature n'est utile que si le titre ne dit pas déjà de quoi il s'agit.
       const kind =
-        ch.kind === "chapter" || ch.kind === "part" || !ch.title ? "" : `<span class="badge">${esc(t(KIND_LABELS[ch.kind]))}</span>`;
+        ch.kind === "chapter" || ch.kind === "part" || !ch.title || ch.title.toLowerCase() === t(KIND_LABELS[ch.kind]).toLowerCase() ? "" : `<span class="ch-kind">${esc(t(KIND_LABELS[ch.kind]))}</span>`;
       const words = wordCount(ch.blocks);
-      const classes = [i === state.selected ? "selected" : "", ch.kind === "part" ? "part" : ""].join(" ").trim();
+      const selected = i === state.selected;
+      const classes = [selected ? "selected" : "", ch.kind === "part" ? "part" : ""].join(" ").trim();
       return `<li data-index="${i}" class="${classes}">
-        <span class="ch-title">${esc(chapterLabel(i))}</span>${kind}
-        ${ch.kind === "part" && words === 0 ? "" : `<span class="ch-words">${t("{n} mots", { n: num(words) })}</span>`}</li>`;
+        <button class="ch-row"${selected ? ' aria-current="true"' : ""}>
+          <span><span class="ch-title">${esc(chapterLabel(i))}</span>${kind}</span>
+          ${ch.kind === "part" && words === 0 ? "" : `<span class="ch-words">${t("{n} mots", { n: num(words) })}</span>`}
+        </button>
+        ${selected ? `<button class="ch-more" aria-haspopup="menu" aria-expanded="${!$("chapter-menu").hidden}">${t("Déplacer, fusionner…")}</button>` : ""}</li>`;
     })
     .join("");
+  if (focused) list.querySelector<HTMLElement>(".selected .ch-row")?.focus({ preventScroll: true });
   const total = book.chapters.reduce((n, ch) => n + wordCount(ch.blocks), 0);
   $("word-count").textContent = t("{sections} sections · {words} mots", { sections: book.chapters.length, words: num(total) });
-  ($("btn-merge") as HTMLButtonElement).disabled = state.selected >= book.chapters.length - 1;
+  const last = book.chapters.length - 1;
+  ($("btn-up") as HTMLButtonElement).disabled = state.selected === 0;
+  ($("btn-down") as HTMLButtonElement).disabled = state.selected >= last;
+  ($("btn-merge") as HTMLButtonElement).disabled = state.selected >= last;
+  ($("btn-delete") as HTMLButtonElement).disabled = last === 0;
+}
+
+/** Actions sur la section choisie, à côté de son bouton « Déplacer, fusionner… ». */
+function toggleChapterMenu(open: boolean) {
+  const menu = $("chapter-menu");
+  const button = document.querySelector<HTMLElement>(".ch-more");
+  if (menu.hidden === !open) return;
+  menu.hidden = !open;
+  button?.setAttribute("aria-expanded", String(open));
+  if (!open || !button) return;
+  const at = button.getBoundingClientRect();
+  menu.style.left = `${at.left}px`;
+  menu.style.top = `${Math.min(at.bottom + 4, window.innerHeight - menu.offsetHeight - 8)}px`;
+  menu.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+}
+
+/** Le titre et le sous-titre prennent la hauteur de leur texte. */
+function fitTitles() {
+  for (const id of ["ch-title", "ch-subtitle"]) {
+    const field = $(id);
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }
 }
 
 function scheduleListRender() {
@@ -330,12 +378,13 @@ function scheduleListRender() {
 function renderChapterProps() {
   const ch = current();
   if (!ch) return;
-  ($("ch-title") as HTMLInputElement).value = ch.title ?? "";
+  ($("ch-title") as HTMLTextAreaElement).value = ch.title ?? "";
   ($("ch-subtitle") as HTMLInputElement).value = ch.subtitle ?? "";
   ($("ch-kind") as HTMLSelectElement).value = ch.kind;
   const numbered = $("ch-numbered") as HTMLInputElement;
   numbered.checked = ch.numbered;
-  numbered.disabled = ch.kind !== "chapter" && ch.kind !== "part";
+  $("ch-numbered-row").hidden = ch.kind !== "chapter" && ch.kind !== "part";
+  fitTitles();
 }
 
 function selectChapter(index: number) {
@@ -343,8 +392,10 @@ function selectChapter(index: number) {
   history.breakGroup();
   state.selected = index;
   renderList();
+  document.querySelector("#chapter-list .selected")?.scrollIntoView({ block: "nearest" });
   renderChapterProps();
   editor?.setBlocks(current().blocks);
+  $("editor").scrollTop = 0;
   if (state.previewMode === "ebook") schedulePreview(0);
 }
 
@@ -371,7 +422,18 @@ function renderInspector() {
   ($("set-scene") as HTMLSelectElement).value = s.scene_break ?? "theme";
   $("scene-note").hidden = s.scene_break !== "blank";
   renderCover();
+  renderLarge();
   renderStoresCount();
+  renderExports();
+}
+
+/** Ce que contiendra chaque fichier, dans « Publier ». */
+function renderExports() {
+  const book = state.book!;
+  const trim = state.catalog?.trims.find((tr) => tr.id === book.settings.trim)?.label ?? "";
+  $("ex-print").textContent = t("PDF de l’intérieur, {trim}", { trim });
+  const printer = PRINTER_LABELS[cover().printer ?? "kdp"];
+  $("ex-cover").textContent = t("PDF déplié, pour {printer}", { printer: t(printer) });
 }
 
 function renderAll() {
@@ -385,83 +447,335 @@ function renderAll() {
 
 // --- Aperçu ----------------------------------------------------------------------
 
-type Tab = "book" | "layout" | "cover" | "preview" | "check";
-const TABS: Tab[] = ["book", "layout", "cover", "preview", "check"];
-
-function activeTab(): Tab {
-  return TABS.find((t) => !$(`tab-${t}`).hidden) ?? "book";
-}
-
-function showTab(tab: Tab) {
-  document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) => {
-    b.classList.toggle("active", b.dataset.tab === tab);
+function showSpace(space: Space) {
+  if (!state.book) return;
+  const from = state.space;
+  // On arrive dans la mise en page à l'endroit du texte où l'on travaillait.
+  if (space === "layout" && from === "write") aimPreview();
+  state.space = space;
+  for (const s of SPACES) $(`space-${s}`).hidden = s !== space;
+  document.querySelectorAll<HTMLElement>("[data-space]").forEach((b) => {
+    const active = b.dataset.space === space;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
   });
-  // Un autre onglet se lit depuis le haut, même si on avait défilé dans l'aperçu.
-  if ($(`tab-${tab}`).hidden) $("inspector").scrollTop = 0;
-  for (const t of TABS) $(`tab-${t}`).hidden = t !== tab;
-  $("inspector").classList.toggle("wide", tab === "preview" || tab === "cover");
+  toggleChapterMenu(false);
+  if (space === "write") fitTitles();
+  if (space === "layout") showLayout();
+  // Le contrôle est à jour dès qu'on ouvre l'écran.
+  if (space === "publish" && (!state.issues || state.issuesStale)) void runCheck();
+}
+
+/** Montre l'aperçu demandé et les réglages qui vont avec. */
+function showLayout(part = state.part, mode = state.previewMode) {
+  if (mode !== state.previewMode) keepPlace(mode);
+  state.part = part;
+  state.previewMode = mode;
+  const visible =
+    part === "cover" ? ["cover"] : ["inside", mode === "ebook" ? "screens" : "print", mode === "large" ? "large" : "settings"];
+  document.querySelectorAll<HTMLElement>("[data-for]").forEach((el) => (el.hidden = !visible.includes(el.dataset.for!)));
+  document.querySelectorAll<HTMLElement>("[data-part]").forEach((b) => b.classList.toggle("active", b.dataset.part === part));
+  for (const m of ["print", "large", "ebook"]) $(`pv-${m}`).classList.toggle("active", m === mode);
   schedulePreview(0);
 }
 
-function setPreviewMode(mode: PreviewMode) {
-  if (mode !== state.previewMode) state.previewFirst = 0;
-  state.previewMode = mode;
-  for (const m of ["print", "large", "ebook"]) $(`pv-${m}`).classList.toggle("active", m === mode);
-  $("pv-print-pane").hidden = mode === "ebook";
-  $("pv-ebook-pane").hidden = mode !== "ebook";
-  schedulePreview(0);
+/** La fiche du livre (titre, auteur, ISBN…), dans « Publier ». */
+function showBook(field = "title") {
+  showSpace("publish");
+  const el = document.querySelector<HTMLInputElement>(`[data-meta="${field}"]`);
+  el?.focus();
+  el?.select();
+}
+
+const PANELS = { write: ["sidebar", "btn-chapters"], layout: ["settings", "btn-settings"] } as const;
+
+/** Ouvre ou replie le panneau latéral de l'espace ; le choix est gardé d'une séance à l'autre. */
+function togglePanel(space: "write" | "layout", open = $(PANELS[space][0]).hidden) {
+  const [panel, button] = PANELS[space];
+  $(panel).hidden = !open;
+  $(button).setAttribute("aria-expanded", String(open));
+  $(button).classList.toggle("active", open);
+  toggleChapterMenu(false);
+  try {
+    localStorage.setItem(`manuce.panel.${panel}`, open ? "open" : "closed");
+  } catch {
+    // Tant pis : le choix ne sera pas mémorisé.
+  }
+}
+
+function restorePanels() {
+  for (const space of ["write", "layout"] as const) {
+    let saved: string | null = null;
+    try {
+      saved = localStorage.getItem(`manuce.panel.${PANELS[space][0]}`);
+    } catch {
+      // Stockage indisponible : panneaux ouverts.
+    }
+    togglePanel(space, saved !== "closed");
+  }
 }
 
 /** Les aperçus (pages, couverture) se recomposent peu après chaque modification. */
 function schedulePreview(delay = 700) {
   window.clearTimeout(state.previewTimer);
-  const tab = activeTab();
-  if (!state.book || (tab !== "preview" && tab !== "cover")) return;
-  state.previewTimer = window.setTimeout(tab === "cover" ? refreshCover : refreshPreview, delay);
+  if (!state.book || state.space !== "layout") return;
+  state.previewTimer = window.setTimeout(state.part === "cover" ? refreshCover : refreshPreview, delay);
+}
+
+/** Place `el` au plus grand dans son cadre, aux proportions `ratio` (largeur / hauteur). */
+function fitStage(el: HTMLElement, ratio: number) {
+  const room = el.parentElement!;
+  const width = Math.min(room.clientWidth, room.clientHeight * ratio);
+  if (width <= 0) return;
+  el.style.width = `${Math.floor(width)}px`;
+  el.style.height = `${Math.floor(width / ratio)}px`;
 }
 
 let devicePreview: DevicePreview | null = null;
+/** Où ouvrir le chapitre suivant dans l'aperçu à l'écran. */
+let screenPlace: "start" | "end" = "start";
 
 async function refreshPreview(): Promise<void> {
   const book = state.book;
   if (!book) return;
+  if (state.previewMode !== "ebook") {
+    const target = state.previewTarget;
+    state.previewTarget = null;
+    return loadPages(target ?? anchor(), false, target);
+  }
   try {
-    if (state.previewMode === "ebook") {
-      const { id } = current();
-      const html = await api.previewEbook(book, state.selected);
-      if (state.previewMode !== "ebook" || current().id !== id) return;
-      devicePreview?.show(html, state.previewChapter !== id);
-      state.previewChapter = id;
-      return;
-    }
-    setStatus(t("Mise en page de l’aperçu…"));
-    const mode = state.previewMode;
-    const { pages, report } = await api.previewPrint(book, state.previewFirst, PREVIEW_PAGES, mode === "large");
-    if (state.previewMode !== mode) return; // l'autre aperçu a été demandé entre-temps
-    if (mode === "large") state.largePages = report.pages;
-    if (pages.length === 0 && state.previewFirst > 0) {
-      state.previewFirst = Math.max(0, Math.floor((report.pages - 1) / PREVIEW_PAGES) * PREVIEW_PAGES);
-      return refreshPreview();
-    }
-    const container = $("pv-pages");
-    container.querySelectorAll("img").forEach((img) => URL.revokeObjectURL(img.src));
-    container.innerHTML = "";
-    // Les pages impaires sont à droite : la page 1 est seule, à droite.
-    if (state.previewFirst % 2 === 0) container.appendChild(document.createElement("div"));
-    for (const svg of pages) {
-      const img = document.createElement("img");
-      img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-      img.className = "page";
-      container.appendChild(img);
-    }
-    const last = Math.min(state.previewFirst + PREVIEW_PAGES, report.pages);
-    $("pv-range").textContent = t("pages {first}–{last} sur {total}", { first: state.previewFirst + 1, last, total: report.pages });
-    $("pv-report").innerHTML = report.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
-    setStatus(t("Aperçu : {pages} pages, marge intérieure {mm} mm.", { pages: report.pages, mm: mm(report.inner_margin_mm) }));
+    const { id } = current();
+    const html = await api.previewEbook(book, state.selected);
+    if (state.previewMode !== "ebook" || current().id !== id) return;
+    devicePreview?.show(html, state.previewChapter === id ? "stay" : screenPlace);
+    screenPlace = "start";
+    state.previewChapter = id;
   } catch (e) {
+    setStatus(`${t("L’aperçu a échoué.")} ${String(e)}`);
+  }
+}
+
+/** Tourne la page à l'écran ; au bout du chapitre, on passe au voisin. */
+function turnScreen(step: 1 | -1) {
+  if (devicePreview?.turn(step)) return;
+  const next = state.selected + step;
+  if (!state.book?.chapters[next]) return;
+  screenPlace = step > 0 ? "start" : "end";
+  selectChapter(next);
+}
+
+// --- Pages imprimées ---
+//
+// Une double page à la fois. Le moteur indique où commence chaque paragraphe :
+// l'aperçu s'ouvre là où l'on écrivait, et un clic ramène au texte.
+
+type Target = { first: number } | { section: string; block: number | null };
+
+const paper = {
+  /** Adresses des pages déjà dessinées, par indice. */
+  drawn: new Map<number, string>(),
+  total: 0,
+  ratio: 1.3,
+  places: [] as Place[],
+  seq: 0,
+};
+
+/** Vise le paragraphe du curseur, s'il a bougé depuis le dernier aperçu. */
+function aimPreview() {
+  const section = current().id;
+  const block = editor?.currentBlockIndex() ?? 0;
+  const cursor = `${section}:${block}`;
+  if (cursor === state.previewCursor) return;
+  state.previewCursor = cursor;
+  state.previewTarget = { section, block };
+}
+
+/** On change d'aperçu (imprimé, gros caractères, écrans) sans perdre l'endroit qu'on regardait. */
+function keepPlace(next: PreviewMode) {
+  if (state.space !== "layout" || state.previewTarget) return;
+  if (state.previewMode === "ebook") {
+    state.previewTarget = { section: current().id, block: 0 };
+    return;
+  }
+  const place = firstPlace();
+  if (!place) return;
+  if (next !== "ebook") {
+    state.previewTarget = { section: place.section, block: place.block ?? 0 };
+    return;
+  }
+  const chapter = state.book!.chapters.findIndex((c) => c.id === place.section);
+  if (chapter >= 0 && chapter !== state.selected) selectChapter(chapter);
+}
+
+/** Le premier paragraphe qui commence dans la double page affichée. */
+function firstPlace(): Place | undefined {
+  const [first, last] = [state.previewFirst + 1, state.previewFirst + 2];
+  return paper.places.find((p) => p.page >= first && p.page <= last);
+}
+
+/** Après un changement de réglage : le paragraphe qu'on regardait, même s'il a changé de page. */
+function anchor(): Target {
+  const place = firstPlace();
+  return place ? { section: place.section, block: place.block } : { first: state.previewFirst };
+}
+
+/** Compose les pages autour de `at` et montre la double page ; `flash` : le paragraphe à signaler. */
+async function loadPages(at: Target, reuse: boolean, flash: { section: string; block: number } | null = null): Promise<void> {
+  const book = state.book;
+  if (!book) return;
+  const seq = ++paper.seq;
+  const mode = state.previewMode;
+  if (!reuse) setStatus(t("Mise en page de l’aperçu…"));
+  const stage = $("pv-pages").parentElement!;
+  stage.classList.add("busy");
+  try {
+    const { pages, first, places, report } = await api.previewPrint(book, at, PREVIEW_PAGES, mode === "large", reuse);
+    if (seq !== paper.seq || state.previewMode !== mode) return; // un autre aperçu a été demandé entre-temps
+    if (!reuse) {
+      paper.drawn.forEach((url) => URL.revokeObjectURL(url));
+      paper.drawn.clear();
+    }
+    if (mode === "large") state.largePages = report.pages;
+    paper.total = report.pages;
+    paper.places = places;
+    paper.ratio = (2 * report.width_mm) / report.height_mm;
+    // Le livre a raccourci : on montre la dernière double page.
+    if (pages.length === 0 && first > 0) return loadPages({ first: leftPage(report.pages - 1) }, true);
+    pages.forEach((svg, i) => {
+      if (!paper.drawn.has(first + i))
+        paper.drawn.set(first + i, URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })));
+    });
+    state.previewFirst = first;
+    renderSpread();
+    if (flash) flashPlace(flash);
+    $("pv-report").innerHTML = report.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
+    if (!reuse) setStatus(t("Aperçu : {pages} pages, marge intérieure {mm} mm.", { pages: report.pages, mm: mm(report.inner_margin_mm) }));
+  } catch (e) {
+    if (seq !== paper.seq) return;
     $("pv-report").innerHTML = `<p class="warn">${esc(String(e))}</p>`;
     setStatus(t("L’aperçu a échoué."));
+  } finally {
+    if (seq === paper.seq) stage.classList.remove("busy");
   }
+}
+
+/** Page de gauche de la double page (indices à partir de 0 ; la page 1 est seule, à droite). */
+const leftPage = (page: number) => (page <= 0 ? 0 : page - ((page + 1) % 2));
+
+const spreadPages = (first: number) => (first === 0 ? [0] : [first, first + 1]).filter((p) => p < paper.total);
+
+function renderSpread() {
+  const first = state.previewFirst;
+  const pages = spreadPages(first);
+  const box = $("pv-pages");
+  box.replaceChildren(
+    ...pages.map((p) => {
+      const page = document.createElement("div");
+      page.className = "page";
+      page.dataset.page = String(p + 1);
+      const img = document.createElement("img");
+      img.src = paper.drawn.get(p) ?? "";
+      img.alt = t("Page {n}", { n: p + 1 });
+      const band = document.createElement("div");
+      band.className = "band";
+      page.append(img, band);
+      return page;
+    }),
+  );
+  box.classList.toggle("first", first === 0);
+  fitStage(box, paper.ratio);
+  $("pv-range").textContent =
+    pages.length > 1
+      ? t("Pages {a} et {b} sur {total}", { a: first + 1, b: first + 2, total: paper.total })
+      : t("Page {a} sur {total}", { a: first + 1, total: paper.total });
+  ($("pv-prev") as HTMLButtonElement).disabled = first === 0;
+  ($("pv-next") as HTMLButtonElement).disabled = first + pages.length >= paper.total;
+}
+
+function turnPages(step: 1 | -1) {
+  const first = state.previewFirst;
+  const next = step > 0 ? first + spreadPages(first).length : leftPage(first - 1);
+  if (next >= paper.total || first + step < 0) return;
+  if (spreadPages(next).every((p) => paper.drawn.has(p))) {
+    state.previewFirst = next;
+    renderSpread();
+  } else {
+    void loadPages({ first: next }, true);
+  }
+}
+
+/** `findLastIndex` n'existe pas sur les Mac plus anciens. */
+function lastIndex(test: (p: Place) => boolean): number {
+  let i = paper.places.length - 1;
+  while (i >= 0 && !test(paper.places[i])) i--;
+  return i;
+}
+
+/** Le paragraphe imprimé à cet endroit : son rang dans `paper.places` (-1 : aucun). */
+function placeAt(page: number, y: number): number {
+  // Une demi-ligne de tolérance : le repère est au ras de la première ligne.
+  return lastIndex((p) => p.page < page || (p.page === page && p.y <= y + 0.008));
+}
+
+/** Zone d'un paragraphe sur une page, en fractions de la hauteur. */
+function bandOf(index: number, page: number): [number, number] | null {
+  const place = paper.places[index];
+  if (!place || place.block === null || place.page > page) return null;
+  const next = paper.places[index + 1];
+  // Le dernier repère d'une section en marque la fin : ce n'est pas un paragraphe.
+  if (!next || next.section !== place.section || next.page < page) return null;
+  const top = place.page === page ? place.y : 0.06;
+  const bottom = next.page === page ? next.y : 0.93;
+  return bottom > top ? [top, bottom] : null;
+}
+
+function showBand(page: HTMLElement, index: number) {
+  const band = page.querySelector<HTMLElement>(".band")!;
+  const zone = bandOf(index, Number(page.dataset.page));
+  band.style.display = zone ? "block" : "none";
+  if (!zone) return;
+  band.style.top = `${zone[0] * 100}%`;
+  band.style.height = `${(zone[1] - zone[0]) * 100}%`;
+}
+
+/** Signale brièvement, dans la page, le paragraphe où se trouve le curseur. */
+function flashPlace(target: { section: string; block: number }) {
+  const index = lastIndex((p) => p.section === target.section && (p.block ?? -1) <= target.block);
+  document.querySelectorAll<HTMLElement>("#pv-pages .page").forEach((page) => {
+    showBand(page, index);
+    const band = page.querySelector<HTMLElement>(".band")!;
+    if (band.style.display !== "block") return;
+    band.classList.add("flash");
+    window.setTimeout(() => {
+      band.classList.remove("flash");
+      band.style.display = "none";
+    }, 1600);
+  });
+}
+
+const pageUnder = (e: MouseEvent): [HTMLElement, number] | null => {
+  const page = (e.target as HTMLElement).closest<HTMLElement>("#pv-pages .page");
+  if (!page) return null;
+  const box = page.getBoundingClientRect();
+  return [page, placeAt(Number(page.dataset.page), (e.clientY - box.top) / box.height)];
+};
+
+/** Clic dans une page : on retrouve le paragraphe dans le texte. */
+function openPlace(e: MouseEvent) {
+  const hit = pageUnder(e);
+  if (!hit) return;
+  const place = paper.places[hit[1]];
+  // Avant la première section : page de titre, copyright.
+  if (!place) return showBook();
+  const chapter = state.book!.chapters.findIndex((c) => c.id === place.section);
+  if (chapter < 0) return;
+  showSpace("write");
+  if (chapter !== state.selected) selectChapter(chapter);
+  if (place.block === null) $("ch-title").focus();
+  else editor?.selectBlock(Math.min(place.block, current().blocks.length - 1), [0, 0]);
+  // Revenir aussitôt à la mise en page montre la même page.
+  state.previewCursor = `${place.section}:${editor?.currentBlockIndex() ?? 0}`;
 }
 
 // --- Couverture --------------------------------------------------------------------
@@ -506,6 +820,8 @@ function readSpine(id: string, pages: number | undefined): PrinterSpine | undefi
 
 const mm = (x: number) => (getLang() === "fr" ? x.toFixed(1).replace(".", ",") : x.toFixed(1));
 
+let coverRatio = 1.3;
+
 async function refreshCover(): Promise<void> {
   const book = state.book;
   if (!book) return;
@@ -520,6 +836,8 @@ async function refreshCover(): Promise<void> {
     img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     img.alt = state.coverTemplate ? t("Gabarit de couverture") : t("Aperçu de la couverture");
     box.replaceChildren(img);
+    coverRatio = report.layout.total_w_mm / report.layout.total_h_mm;
+    fitStage(box, coverRatio);
     state.coverPages = report.layout.pages;
     $("cv-summary").textContent = report.summary;
     $("cv-report").innerHTML = report.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join("");
@@ -596,6 +914,7 @@ function isBefore(a: FindKey, b: FindKey): boolean {
 
 function openFind(replace = false) {
   if (!state.book) return;
+  showSpace("write");
   $("find-bar").hidden = false;
   find.open = true;
   const selected = editor?.selectedText() ?? "";
@@ -1017,7 +1336,7 @@ const SEVERITY: Record<Severity, { icon: string; group: string }> = {
   info: { icon: "ℹ️", group: tn("À vérifier") },
 };
 
-/** Champ de l'onglet Livre concerné par un problème de métadonnées. */
+/** Champ de la fiche du livre concerné par un problème de métadonnées. */
 function fieldFor(issue: Issue): string | null {
   switch (issue.code) {
     case "title_missing":
@@ -1097,7 +1416,8 @@ function renderIssues() {
     const chapter = id ? state.book!.chapters.findIndex((c) => c.id === id) : -1;
     const where = chapter >= 0 ? chapterLabel(chapter) : "";
     const ex = issue.excerpt;
-    const goto = chapter >= 0 || fieldFor(issue) !== null || issue.code.startsWith("cover_") || issue.code === "source_changed";
+    const field = fieldFor(issue) !== null;
+    const goto = chapter >= 0 || field || /^(cover_|print_|spine_|source_changed|isbn_large)/.test(issue.code);
     html += `<li class="issue ${issue.severity}${goto ? " goto" : ""}" data-issue="${index}">
       <span class="sev">${SEVERITY[issue.severity].icon}</span>
       <div>
@@ -1105,7 +1425,8 @@ function renderIssues() {
         ${where ? `<div class="where">${esc(where)}</div>` : ""}
         ${ex ? `<div class="excerpt">${esc(ex.before)}<mark>${esc(ex.passage)}</mark>${esc(ex.after)}</div>` : ""}
       </div>
-      ${issue.fix ? `<button data-fix="${esc(issue.fix)}" title="${esc(t("Corriger dans tout le livre ({mod}Z pour annuler)", { mod: MOD }))}">${t("Corriger")}</button>` : ""}
+      <div class="issue-actions">${issue.fix ? `<button data-fix="${esc(issue.fix)}" title="${esc(t("Corriger dans tout le livre ({mod}Z pour annuler)", { mod: MOD }))}">${t("Corriger")}</button>` : ""}
+      ${goto ? `<button class="link" data-go>${field ? t("Remplir") : t("Voir")}</button>` : ""}</div>
     </li>`;
   });
   list.innerHTML = html;
@@ -1146,6 +1467,7 @@ function goToIssue(index: number) {
       setStatus(t("Cette section n’existe plus."));
       return;
     }
+    showSpace("write");
     selectChapter(chapter);
     if (issue.block !== null) editor?.selectBlock(issue.block, issue.range);
     else $("editor").scrollTo({ top: 0, behavior: "smooth" });
@@ -1153,16 +1475,17 @@ function goToIssue(index: number) {
   }
   const field = fieldFor(issue);
   if (field) {
-    showTab("book");
-    const el = document.querySelector<HTMLInputElement>(`[data-meta="${field}"]`);
-    el?.focus();
-    el?.select();
+    showBook(field);
   } else if (issue.code.startsWith("cover_") || issue.code === "spine_text_omitted") {
-    showTab("cover");
+    showLayout("cover");
+    showSpace("layout");
   } else if (issue.code === "source_changed") {
     runAction("reimport");
   } else if (issue.code.startsWith("print_")) {
-    showTab("preview");
+    showLayout("inside", "print");
+    showSpace("layout");
+  } else if (issue.code.startsWith("isbn_large")) {
+    showLarge();
   }
 }
 
@@ -1210,7 +1533,7 @@ async function confirmExport(): Promise<boolean> {
   );
   if (!ok) {
     setIssues(book, issues);
-    showTab("check");
+    showSpace("publish");
   }
   return ok;
 }
@@ -1606,20 +1929,24 @@ async function exportFile(kind: "epub" | "pdf") {
 
 const DEFAULT_LARGE: LargePrint = { font_size_pt: 16, trim: "6x9", cover_mention: true };
 
-function openLargeDialog() {
-  if (!state.book) return;
-  const large = state.book.large_print ?? DEFAULT_LARGE;
+/** Aperçu et réglages de l'édition en gros caractères. */
+function showLarge() {
+  showLayout("inside", "large");
+  showSpace("layout");
+}
+
+function renderLarge() {
+  const large = state.book!.large_print ?? DEFAULT_LARGE;
   ($("lp-size") as HTMLSelectElement).value = String(large.font_size_pt);
   ($("lp-trim") as HTMLSelectElement).value = large.trim;
   ($("lp-isbn") as HTMLInputElement).value = large.isbn ?? "";
   ($("lp-mention") as HTMLInputElement).checked = large.cover_mention;
-  $("lp-spine-row").hidden = (state.book.cover?.printer ?? "kdp") === "kdp";
+  $("lp-spine-row").hidden = (state.book!.cover?.printer ?? "kdp") === "kdp";
   ($("lp-spine-mm") as HTMLInputElement).value = large.spine ? String(large.spine.mm) : "";
-  ($("large-dialog") as HTMLDialogElement).showModal();
 }
 
 /** Garde les réglages dans le projet, s'ils ont changé. */
-function applyLargeDialog() {
+function applyLarge() {
   const book = state.book!;
   const old = book.large_print ?? DEFAULT_LARGE;
   const next: LargePrint = {
@@ -1638,8 +1965,8 @@ function applyLargeDialog() {
 }
 
 async function exportLarge(kind: "pdf" | "cover") {
-  applyLargeDialog();
-  const book = state.book!;
+  const book = state.book;
+  if (!book) return;
   const suffix = kind === "pdf" ? t("gros caractères") : t("gros caractères, couverture");
   const path = await save({
     defaultPath: withExtension(state.projectPath, book.metadata.title, "pdf").replace(/\.pdf$/, ` (${suffix}).pdf`),
@@ -2141,7 +2468,18 @@ function runAction(id: string) {
     case "box-set":
       return openBoxDialog();
     case "large-print":
-      return openLargeDialog();
+      return state.book ? showLarge() : undefined;
+    case "export-large":
+      return void exportLarge("pdf");
+    case "export-large-cover":
+      return void exportLarge("cover");
+    case "space-write":
+    case "space-layout":
+    case "space-publish":
+      return showSpace(id.slice(6) as Space);
+    case "side-panel":
+      if (state.book && state.space !== "publish") togglePanel(state.space);
+      return;
     case "export-sample":
       return void openSampleDialog();
     case "save":
@@ -2158,8 +2496,9 @@ function runAction(id: string) {
       return void exportCover(true);
     case "check":
       if (!state.book) return;
-      showTab("check");
-      return void runCheck();
+      // L'écran lance lui-même un contrôle périmé ; sinon, on le refait à la demande.
+      if (state.issues && !state.issuesStale) void runCheck();
+      return showSpace("publish");
     case "versions":
       return void showVersions();
     case "lang-fr":
@@ -2182,8 +2521,12 @@ function runAction(id: string) {
 
 /** Infobulles qui mentionnent un raccourci (selon le système et la langue). */
 function applyDynamicTitles() {
-  $("btn-open").title = t("Ouvrir un projet Manuce ou importer un manuscrit ({key})", { key: `${MOD}O` });
-  $("btn-reimport").title = t("Réimporter le manuscrit modifié, en gardant vos réglages ({key})", { key: `${MOD}R` });
+  const side = isMac ? "⇧⌘L" : t("Ctrl+Maj+L");
+  $("btn-chapters").title = t("Afficher ou masquer les chapitres ({key})", { key: side });
+  $("btn-settings").title = t("Afficher ou masquer les réglages ({key})", { key: side });
+  $("btn-find").title = t("Rechercher et remplacer dans tout le livre ({key})", { key: `${MOD}F` });
+  $("btn-save").title = `${MOD}S`;
+  document.querySelectorAll<HTMLElement>("[data-space]").forEach((b, i) => (b.title = `${MOD}${i + 1}`));
   $("btn-undo").title = t("Annuler ({key})", { key: `${MOD}Z` });
   $("btn-redo").title = t("Rétablir ({key})", { key: isMac ? "⇧⌘Z" : "Ctrl+Y" });
   const tips: Record<string, string> = { italic: `${MOD}I`, bold: `${MOD}B` };
@@ -2246,21 +2589,60 @@ function wire() {
     const recent = button ? loadRecents()[Number(button.dataset.recent)] : undefined;
     if (recent) void openPath(recent.path);
   });
-  $("btn-reimport").onclick = () => runAction("reimport");
   $("banner-reimport").onclick = () => runAction("reimport");
   window.addEventListener("focus", () => void checkSource());
-  $("btn-open").onclick = () => runAction("open");
   $("btn-save").onclick = () => runAction("save");
-  $("btn-docx").onclick = () => runAction("export-docx");
   $("wd-ok").onclick = () => void exportWord();
   $("wd-cancel").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
   $("wd-close").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
-  $("btn-sample").onclick = () => runAction("export-sample");
   $("sa-ok").onclick = () => void exportSample();
   $("sa-cancel").onclick = () => ($("sample-dialog") as HTMLDialogElement).close();
   $("sa-close").onclick = () => ($("sample-dialog") as HTMLDialogElement).close();
-  $("btn-epub").onclick = () => runAction("export-epub");
-  $("btn-pdf").onclick = () => runAction("export-pdf");
+  document.querySelectorAll<HTMLElement>("[data-action]").forEach((b) => (b.onclick = () => runAction(b.dataset.action!)));
+
+  // Espaces et panneaux latéraux.
+  document.querySelectorAll<HTMLElement>("[data-space]").forEach((b) => (b.onclick = () => showSpace(b.dataset.space as Space)));
+  $("btn-book").onclick = () => showBook();
+  $("btn-chapters").onclick = () => togglePanel("write");
+  $("btn-settings").onclick = () => togglePanel("layout");
+  document.querySelectorAll<HTMLElement>("[data-toggle-panel]").forEach((b) => {
+    b.onclick = () => {
+      const space = b.closest("#sidebar") ? "write" : "layout";
+      togglePanel(space, false);
+      $(PANELS[space][1]).focus();
+    };
+  });
+  restorePanels();
+  window.addEventListener("resize", fitTitles);
+
+  // Menus « Paragraphe » et « Insérer » de la fenêtre étroite.
+  const closeDrops = (except?: Element) =>
+    document.querySelectorAll(".drop.open").forEach((d) => {
+      if (d === except) return;
+      d.classList.remove("open");
+      d.querySelector(".drop-btn")!.setAttribute("aria-expanded", "false");
+    });
+  document.querySelectorAll<HTMLElement>(".drop-btn").forEach((b) => {
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.onclick = () => {
+      const drop = b.parentElement!;
+      closeDrops(drop);
+      b.setAttribute("aria-expanded", String(drop.classList.toggle("open")));
+    };
+  });
+  document.addEventListener("click", (e) => {
+    const target = e.target as Element;
+    if (!target.closest(".drop-btn")) closeDrops();
+    if (!target.closest(".ch-more")) toggleChapterMenu(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closeDrops();
+    if ($("chapter-menu").hidden) return;
+    toggleChapterMenu(false);
+    document.querySelector<HTMLElement>(".ch-more")?.focus();
+  });
+  $("chapter-list").addEventListener("scroll", () => toggleChapterMenu(false));
   $("btn-undo").onclick = () => runAction("undo");
   $("btn-redo").onclick = () => runAction("redo");
   $("btn-add").onclick = addChapter;
@@ -2278,18 +2660,41 @@ function wire() {
   });
 
   $("chapter-list").addEventListener("click", (e) => {
-    const li = (e.target as HTMLElement).closest("li");
-    if (li) selectChapter(Number(li.dataset.index));
+    const target = e.target as HTMLElement;
+    const li = target.closest("li");
+    if (target.closest(".ch-more")) toggleChapterMenu($("chapter-menu").hidden);
+    else if (li) selectChapter(Number(li.dataset.index));
+  });
+  $("chapter-list").addEventListener("keydown", (e) => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    selectChapter(state.selected + step);
   });
 
-  // Propriétés de la section.
+  // Propriétés de la section. Les titres s'étendent sur plusieurs lignes, mais sans retour à la ligne.
+  const oneLine = (field: HTMLTextAreaElement) => {
+    if (field.value.includes("\n")) field.value = field.value.replace(/\s*\n\s*/g, " ");
+    fitTitles();
+    return field.value;
+  };
+  $("ch-title").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    $("ch-subtitle").focus();
+  });
+  $("ch-subtitle").addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    editor?.focus();
+  });
   $("ch-title").addEventListener("input", (e) => {
-    const title = (e.target as HTMLInputElement).value || null;
+    const title = oneLine(e.target as HTMLTextAreaElement) || null;
     change(`title:${current().id}`, () => updateChapter(state.selected, { title }));
     scheduleListRender();
   });
   $("ch-subtitle").addEventListener("input", (e) => {
-    const subtitle = (e.target as HTMLInputElement).value || null;
+    const subtitle = oneLine(e.target as HTMLTextAreaElement) || null;
     change(`subtitle:${current().id}`, () => updateChapter(state.selected, { subtitle }));
   });
   const kindSelect = $("ch-kind") as HTMLSelectElement;
@@ -2333,6 +2738,7 @@ function wire() {
   });
   $("set-trim").addEventListener("change", (e) => {
     change(null, () => (s().trim = (e.target as HTMLSelectElement).value));
+    renderExports();
   });
   $("set-size").addEventListener("change", (e) => {
     const v = Number((e.target as HTMLInputElement).value);
@@ -2360,9 +2766,9 @@ function wire() {
     });
   });
 
-  // Onglets.
-  document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((btn) => {
-    btn.addEventListener("click", () => showTab(btn.dataset.tab as Tab));
+  // Aperçus et réglages de la mise en page.
+  document.querySelectorAll<HTMLElement>("[data-part]").forEach((b) => {
+    b.onclick = () => showLayout(b.dataset.part as "inside" | "cover");
   });
 
   // Couverture.
@@ -2379,6 +2785,8 @@ function wire() {
       delete cover().spine;
     });
     renderCover();
+    renderLarge();
+    renderExports();
   });
   for (const [id, key] of [["cv-gsm", "gsm"], ["cv-bulk", "bulk"], ["cv-bleed", "bleed_mm"]] as const) {
     $(id).addEventListener("change", (e) => {
@@ -2415,10 +2823,9 @@ function wire() {
   };
   $("cv-mode-cover").onclick = () => setCoverMode(false);
   $("cv-mode-template").onclick = () => setCoverMode(true);
-  $("cv-export").onclick = () => runAction("export-cover");
-  $("cv-export-template").onclick = () => runAction("export-template");
 
   // Rechercher / remplacer.
+  $("btn-find").onclick = () => (find.open ? closeFind() : openFind());
   $("fd-query").addEventListener("input", () => refreshFind(null));
   for (const id of ["fd-case", "fd-accents", "fd-word"]) $(id).addEventListener("change", () => refreshFind(null));
   $("fd-next").onclick = () => stepFind(1);
@@ -2555,11 +2962,13 @@ function wire() {
   });
 
   // Aperçu.
-  for (const mode of ["print", "large", "ebook"] as const) $(`pv-${mode}`).onclick = () => setPreviewMode(mode);
+  for (const mode of ["print", "large", "ebook"] as const) $(`pv-${mode}`).onclick = () => showLayout("inside", mode);
   const screens = new DevicePreview($("pv-screen"), $("pv-frame") as HTMLIFrameElement, (page, pages) => {
-    $("pv-page").textContent = t("{page} sur {pages}", { page, pages });
-    ($("pv-page-prev") as HTMLButtonElement).disabled = page <= 1;
-    ($("pv-page-next") as HTMLButtonElement).disabled = page >= pages;
+    if (!state.book) return;
+    const section = truncate(chapterLabel(state.selected), 36);
+    $("pv-page").textContent = t("{section} · {page} sur {pages}", { section, page, pages });
+    ($("pv-page-prev") as HTMLButtonElement).disabled = page <= 1 && state.selected === 0;
+    ($("pv-page-next") as HTMLButtonElement).disabled = page >= pages && state.selected >= state.book.chapters.length - 1;
     ($("pv-smaller") as HTMLButtonElement).disabled = !screens.canShrink;
     ($("pv-bigger") as HTMLButtonElement).disabled = !screens.canGrow;
   });
@@ -2567,26 +2976,15 @@ function wire() {
   $("pv-device").addEventListener("change", (e) => screens.setDevice((e.target as HTMLSelectElement).value));
   $("pv-smaller").onclick = () => screens.resizeText(-1);
   $("pv-bigger").onclick = () => screens.resizeText(1);
-  $("pv-page-prev").onclick = () => screens.turn(-1);
-  $("pv-page-next").onclick = () => screens.turn(1);
+  $("pv-page-prev").onclick = () => turnScreen(-1);
+  $("pv-page-next").onclick = () => turnScreen(1);
   // Comme sur une liseuse : toucher le bord gauche revient en arrière, le reste avance.
-  $("pv-turn").onclick = (e) => screens.turn(e.offsetX < $("pv-turn").clientWidth / 3 ? -1 : 1);
+  $("pv-turn").onclick = (e) => turnScreen(e.offsetX < $("pv-turn").clientWidth / 3 ? -1 : 1);
 
   // Édition en gros caractères.
-  $("btn-large").onclick = openLargeDialog;
-  $("lp-close").onclick = () => ($("large-dialog") as HTMLDialogElement).close();
-  for (const id of ["lp-size", "lp-trim", "lp-isbn", "lp-mention", "lp-spine-mm"]) $(id).addEventListener("change", applyLargeDialog);
-  $("lp-preview").onclick = () => {
-    applyLargeDialog();
-    ($("large-dialog") as HTMLDialogElement).close();
-    setPreviewMode("large");
-    showTab("preview");
-  };
-  $("lp-pdf").onclick = () => void exportLarge("pdf");
-  $("lp-cover").onclick = () => void exportLarge("cover");
+  for (const id of ["lp-size", "lp-trim", "lp-isbn", "lp-mention", "lp-spine-mm"]) $(id).addEventListener("change", applyLarge);
 
   // Coffret.
-  $("btn-box").onclick = openBoxDialog;
   $("bx-close").onclick = () => ($("box-dialog") as HTMLDialogElement).close();
   $("bx-title").addEventListener("input", (e) => changeBoxSet({ title: (e.target as HTMLInputElement).value }, "box:title"));
   $("bx-isbn").addEventListener("input", (e) =>
@@ -2600,15 +2998,34 @@ function wire() {
   };
   $("bx-cover-remove").onclick = () => changeBoxSet({ cover_image: undefined });
   $("bx-export").onclick = () => void exportBoxSet();
-  $("pv-refresh").onclick = () => schedulePreview(0);
-  $("pv-prev").onclick = () => {
-    state.previewFirst = Math.max(0, state.previewFirst - PREVIEW_PAGES);
-    schedulePreview(0);
-  };
-  $("pv-next").onclick = () => {
-    state.previewFirst += PREVIEW_PAGES;
-    schedulePreview(0);
-  };
+  // Pages imprimées.
+  $("pv-prev").onclick = () => turnPages(-1);
+  $("pv-next").onclick = () => turnPages(1);
+  $("pv-pages").addEventListener("click", openPlace);
+  $("pv-pages").addEventListener("mousemove", (e) => {
+    const hit = pageUnder(e);
+    document.querySelectorAll<HTMLElement>("#pv-pages .page").forEach((page) => showBand(page, hit?.[1] ?? -1));
+  });
+  $("pv-pages").addEventListener("mouseleave", () => {
+    document.querySelectorAll<HTMLElement>("#pv-pages .page").forEach((page) => showBand(page, -1));
+  });
+  // À l'image suivante : ajuster tout de suite relancerait l'observation en boucle.
+  const refit = new ResizeObserver(() =>
+    requestAnimationFrame(() => {
+      fitStage($("pv-pages"), paper.ratio);
+      fitStage($("cv-preview"), coverRatio);
+    }),
+  );
+  for (const id of ["pv-pages", "cv-preview"]) refit.observe($(id).parentElement!);
+  // Les flèches tournent les pages, sauf dans un champ.
+  window.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step || state.space !== "layout" || state.part !== "inside" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ((e.target as HTMLElement).closest("input, select, textarea, dialog")) return;
+    e.preventDefault();
+    if (state.previewMode === "ebook") turnScreen(step);
+    else turnPages(step);
+  });
 
   // Raccourcis clavier (aussi présents dans les menus ; runAction évite les doublons).
   window.addEventListener("keydown", (e) => {
@@ -2618,9 +3035,11 @@ function wire() {
     const shortcuts: Record<string, string> = e.altKey
       ? { f: "replace" }
       : e.shiftKey
-        ? { z: "redo", g: "find-prev" }
+        ? { z: "redo", g: "find-prev", l: "side-panel" }
         : { z: "undo", y: "redo", s: "save", r: "reimport", f: "find", g: "find-next" };
-    const action = shortcuts[key] ?? (e.altKey && e.code === "KeyF" ? "replace" : null);
+    // Les chiffres selon la touche : sur un clavier français, ils demandent Maj.
+    const digit = e.altKey ? "" : (/^Digit([123])$/.exec(e.code)?.[1] ?? "");
+    const action = shortcuts[key] ?? (digit ? `space-${SPACES[Number(digit) - 1]}` : null) ?? (e.altKey && e.code === "KeyF" ? "replace" : null);
     if (action) {
       e.preventDefault();
       runAction(action);

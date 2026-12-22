@@ -270,6 +270,15 @@ export interface SourceStatus {
   modified_ms: number | null;
 }
 
+/** Endroit de la page où commence un bloc de texte (`block: null` : le début d'une section ; le nombre de blocs : sa fin). */
+export interface Place {
+  section: string;
+  block: number | null;
+  /** Page, à partir de 1, et hauteur dans la page (0 en haut, 1 en bas). */
+  page: number;
+  y: number;
+}
+
 export interface PrintReport {
   pages: number;
   width_mm: number;

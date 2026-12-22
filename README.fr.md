@@ -18,7 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/editor-fr.png" alt="Manuce : les chapitres à gauche, l'éditeur au centre, les réglages du livre à droite" width="860">
+  <img src="docs/images/editor-fr.png" alt="Manuce, Écrire : les chapitres à gauche, le texte au centre" width="860">
+  <img src="docs/images/layout-fr.png" alt="Manuce, Mettre en page : une double page du livre imprimé, avec les réglages à droite" width="860">
 </p>
 
 Manuce est une alternative open source à **Vellum** (199,99 à 249,99 $, Mac
@@ -72,6 +73,8 @@ fichiers restent sur votre ordinateur.
 - **Édition en gros caractères** : le même texte en 16 points ou plus, avec son
   format, son ISBN et sa couverture, à publier comme un livre à part.
 - **Coffrets** : plusieurs tomes d'une série dans un seul ebook.
+- **Pages reliées au texte** : la mise en page s'ouvre là où vous écriviez, et un
+  clic sur un paragraphe imprimé vous y ramène.
 - **Aperçu par appareil** : chaque section comme sur un Kindle, un Kobo, un
   téléphone ou une tablette.
 - **Extrait gratuit** : les premiers chapitres en EPUB ou en PDF, avec un lien

@@ -6,6 +6,7 @@ import type {
   Catalog,
   CoverReport,
   Issue,
+  Place,
   PrintReport,
   ReimportReport,
   SourceStatus,
@@ -42,8 +43,22 @@ export const api = {
   /** Avec `adopt`, renvoie le livre dont ce fichier est devenu le manuscrit. */
   exportDocx: (path: string, book: Book, adopt: boolean) =>
     invoke<Book | null>("export_docx", { path, book, adopt }),
-  previewPrint: (book: Book, first: number, count: number, large = false) =>
-    invoke<{ pages: string[]; report: PrintReport }>("preview_print", { book, first, count, large }),
+  /** `at` : une page ou un paragraphe. `reuse` : le livre n'a pas changé, on ne fait que le feuilleter. */
+  previewPrint: (
+    book: Book,
+    at: { first: number } | { section: string; block: number | null },
+    count: number,
+    large: boolean,
+    reuse: boolean,
+  ) =>
+    invoke<{ pages: string[]; first: number; report: PrintReport; places: Place[] }>("preview_print", {
+      book,
+      first: 0,
+      ...at,
+      count,
+      large,
+      reuse,
+    }),
   previewEbook: (book: Book, index: number) => invoke<string>("preview_ebook", { book, index }),
   previewCover: (book: Book, template: boolean) =>
     invoke<{ svg: string; report: CoverReport }>("preview_cover", { book, template }),

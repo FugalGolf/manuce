@@ -53,6 +53,12 @@ pub struct RenderData {
     /// Toutes les images ont une description.
     #[serde(skip)]
     pub images_described: bool,
+    /// Pose dans la page un repère par section et par bloc (aperçu seulement :
+    /// voir `pdf::preview`).
+    pub trace: bool,
+    /// Nombre de blocs de chaque section dans le projet, par identifiant.
+    #[serde(skip)]
+    pub lengths: HashMap<String, usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,6 +156,10 @@ pub struct RenderChapter {
     /// marqué `lead`, commence par une lettre).
     pub drop_cap: bool,
     pub blocks: Vec<Block>,
+    /// Indice, dans le chapitre d'origine, de chaque bloc de `blocks` (certains
+    /// sont laissés de côté : paragraphes vides, images illisibles).
+    #[serde(skip)]
+    pub places: Vec<usize>,
 }
 
 impl RenderChapter {
@@ -546,13 +556,14 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             in_volume = false;
         }
         // Les paragraphes vides (laissés par l'éditeur) n'ont rien à faire dans le livre.
-        let mut blocks: Vec<Block> = ch
+        let mut blocks: Vec<(usize, Block)> = ch
             .blocks
             .iter()
-            .filter(|b| matches!(b, Block::SceneBreak | Block::Image(_)) || !b.plain_text().trim().is_empty())
             .cloned()
+            .enumerate()
+            .filter(|(_, b)| matches!(b, Block::SceneBreak | Block::Image(_)) || !b.plain_text().trim().is_empty())
             .collect();
-        blocks.retain_mut(|block| {
+        blocks.retain_mut(|(_, block)| {
             let Block::Image(picture) = block else { return true };
             let name = image_names.entry(picture.path.clone()).or_insert_with(|| match read_image(&picture.path) {
                 Ok((data, info)) => {
@@ -574,13 +585,14 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             true
         });
         // Un changement de scène n'a de sens qu'entre deux passages de texte.
-        blocks.dedup_by(|a, b| matches!((a, b), (Block::SceneBreak, Block::SceneBreak)));
-        while matches!(blocks.first(), Some(Block::SceneBreak)) {
+        blocks.dedup_by(|a, b| matches!((&a.1, &b.1), (Block::SceneBreak, Block::SceneBreak)));
+        while matches!(blocks.first(), Some((_, Block::SceneBreak))) {
             blocks.remove(0);
         }
-        while matches!(blocks.last(), Some(Block::SceneBreak)) {
+        while matches!(blocks.last(), Some((_, Block::SceneBreak))) {
             blocks.pop();
         }
+        let (places, mut blocks): (Vec<usize>, Vec<Block>) = blocks.into_iter().unzip();
         for block in blocks.iter_mut() {
             if let Some(inlines) = block.inlines_mut() {
                 resolve_links(inlines, book, target, store);
@@ -611,6 +623,7 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             depth: u8::from(in_volume) + u8::from(in_part),
             drop_cap,
             blocks,
+            places,
         });
         in_part |= ch.kind == ChapterKind::Part;
         in_volume |= ch.kind == ChapterKind::Volume;
@@ -682,6 +695,8 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
         images,
         missing_images,
         images_described,
+        trace: false,
+        lengths: book.chapters.iter().map(|c| (c.id.clone(), c.blocks.len())).collect(),
     })
 }
 

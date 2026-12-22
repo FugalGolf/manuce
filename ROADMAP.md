@@ -49,6 +49,8 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 ## 0.4 — confort et diffusion
 
 - [x] Aperçu par appareil (Kindle, Kobo, téléphone, tablette)
+- [x] Interface en trois espaces (Écrire, Mettre en page, Publier), panneaux repliables, pages reliées au texte (0.10)
+- [ ] Vue d'ensemble de toutes les pages du livre
 - [ ] Aperçu côte à côte : écran et imprimé
 - [x] Extrait gratuit (premiers chapitres, avec une page « À suivre »)
 - [x] Coffrets (plusieurs tomes dans un ebook)

@@ -166,12 +166,15 @@
 #let render-blocks(blocks, data, style, drop: false) = {
   let opening = blocks.position(b => b.type != "image")
   for (i, b) in blocks.enumerate() {
+    let mark = if data.trace [#metadata(i) <manuce-place>]
     if b.type == "image" {
+      mark
       picture(b, style)
     } else if drop and i == opening and b.type == "paragraph" {
+      mark
       dropcap-par(b.inlines, data, style)
     } else if b.type == "paragraph" {
-      let body = spans(b.inlines, lead: style.lead)
+      let body = mark + spans(b.inlines, lead: style.lead)
       let a = b.at("align", default: "justify")
       if a == "center" {
         align(center, par(justify: false, first-line-indent: 0pt, body))
@@ -184,11 +187,11 @@
         par(body)
       }
     } else if b.type == "heading" {
-      (style.subhead)(spans(b.inlines))
+      (style.subhead)(mark + spans(b.inlines))
     } else if b.type == "scene_break" {
-      (style.scene-break)(scene-symbol(data))
+      (style.scene-break)(mark + scene-symbol(data))
     } else if b.type == "quote" {
-      (style.quote)(spans(b.inlines))
+      (style.quote)(mark + spans(b.inlines))
     }
   }
 }
@@ -202,6 +205,10 @@
 
 #let mark-start = [#metadata("start") <manuce-mark>]
 #let mark-end = [#metadata("end") <manuce-mark>]
+
+/// Repère d'une section pour l'aperçu, qui relie les pages au texte.
+#let mark-section(ch, data) = if data.trace [#metadata(ch.id) <manuce-place>]
+#let mark-section-end(data) = if data.trace [#metadata(-1) <manuce-place>]
 
 #let blank-pages() = {
   let blanks = ()
@@ -378,7 +385,9 @@
 #let ornamental-section(ch, data, style) = {
   pagebreak(to: "odd", weak: true)
   mark-start
+  mark-section(ch, data)
   (style.ornamental)(ch, data, style)
+  mark-section-end(data)
   mark-end
 }
 
@@ -396,12 +405,14 @@
     [#metadata("body") <manuce-body>]
   }
   mark-start
+  mark-section(ch, data)
   // Les notes sont numérotées par chapitre.
   counter(footnote).update(0)
   // Une section sans titre qui s'ouvre sur une image (carte, frontispice) n'a que l'image.
   let bare = ch.title == none and ch.label == none and ch.blocks.len() > 0 and ch.blocks.first().type == "image"
   if not bare { (style.chapter-head)(ch, data) }
   render-blocks(ch.blocks, data, style, drop: ch.drop_cap and data.drop_cap_lines > 0)
+  mark-section-end(data)
   mark-end
 }
 
@@ -414,6 +425,7 @@
     [#metadata("body") <manuce-body>]
   }
   mark-start
+  mark-section(ch, data)
   [#metadata("part") <manuce-part>]
   {
     show heading: style.part-heading-show
@@ -425,6 +437,7 @@
     set text(style: "italic")
     (style.part-text)(render-blocks(ch.blocks, data, style))
   }
+  mark-section-end(data)
   mark-end
 }
 

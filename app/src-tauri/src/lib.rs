@@ -7,13 +7,15 @@
 
 use manuce_core::check::{self, Issue};
 use manuce_core::cover::{self, CoverReport};
+use manuce_core::export::pdf::{Place, PrintPreview};
 use manuce_core::export::{docx, epub, pdf};
 use manuce_core::images;
 use manuce_core::model::{Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
 use manuce_core::{Book, PrintReport, box_set, sample, themes};
-use std::sync::Mutex;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 use manuce_core::{i18n, tr};
 use serde::Serialize;
@@ -63,8 +65,15 @@ struct Reimported {
 #[derive(Serialize)]
 struct Preview {
     pages: Vec<String>,
+    /// Indice de la première page renvoyée.
+    first: usize,
     report: PrintReport,
+    /// Où commence chaque paragraphe : relie les pages au texte.
+    places: Vec<Place>,
 }
+
+/// Dernier livre composé pour l'aperçu, pour le feuilleter sans attendre.
+struct PreviewCache(Mutex<Option<(u64, Arc<PrintPreview>)>>);
 
 #[derive(Serialize)]
 struct CoverPreview {
@@ -249,13 +258,46 @@ async fn export_pdf(path: String, book: Book, large: bool) -> Result<PrintReport
     .await
 }
 
+/// `count` pages composées, à partir de la page `first` (0 : la première) ou,
+/// si `section` est donnée, de la double page où se trouve son bloc `block`.
+/// `reuse` : le livre n'a pas changé depuis le dernier appel, on ne fait que le feuilleter.
 #[tauri::command]
-async fn preview_print(book: Book, first: usize, count: usize, large: bool) -> Result<Preview, String> {
-    blocking(move || {
-        let (pages, report) = pdf::preview_svg(&edition(book, large), first, count)?;
-        Ok(Preview { pages, report })
+#[allow(clippy::too_many_arguments)] // les arguments de l'appel JavaScript
+async fn preview_print(
+    cache: tauri::State<'_, PreviewCache>,
+    book: Book,
+    first: usize,
+    section: Option<String>,
+    block: Option<usize>,
+    count: usize,
+    large: bool,
+    reuse: bool,
+) -> Result<Preview, String> {
+    let mut hasher = std::hash::DefaultHasher::new();
+    (serde_json::to_string(&book).map_err(|e| e.to_string())?, large).hash(&mut hasher);
+    let key = hasher.finish();
+    let known = cache.0.lock().unwrap().clone().filter(|(k, _)| reuse && *k == key).map(|(_, p)| p);
+    let (preview, result) = blocking(move || {
+        let preview = match known {
+            Some(preview) => preview,
+            None => Arc::new(pdf::preview(&edition(book, large))?),
+        };
+        // La page 1 est seule, à droite ; ensuite chaque double page commence par une page paire.
+        let first = match section.and_then(|s| preview.page_of(&s, block)) {
+            Some(page) => (page / 2 * 2).saturating_sub(1),
+            None => first,
+        };
+        let result = Preview {
+            pages: preview.pages(first, count),
+            first,
+            report: preview.report.clone(),
+            places: preview.places.clone(),
+        };
+        Ok((preview, result))
     })
-    .await
+    .await?;
+    *cache.0.lock().unwrap() = Some((key, preview));
+    Ok(result)
 }
 
 #[tauri::command]
@@ -456,7 +498,15 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         languages = languages
             .item(&CheckMenuItemBuilder::with_id(format!("lang-{id}"), *name).checked(current == *id).build(app)?);
     }
-    let view = SubmenuBuilder::new(app, tr!("Affichage")).item(&languages.build()?).build()?;
+    let view = SubmenuBuilder::new(app, tr!("Affichage"))
+        .item(&item("space-write", tr!("Écrire"), "CmdOrCtrl+1")?)
+        .item(&item("space-layout", tr!("Mettre en page"), "CmdOrCtrl+2")?)
+        .item(&item("space-publish", tr!("Publier"), "CmdOrCtrl+3")?)
+        .separator()
+        .item(&item("side-panel", tr!("Afficher ou masquer le panneau latéral"), "CmdOrCtrl+Shift+L")?)
+        .separator()
+        .item(&languages.build()?)
+        .build()?;
 
     let mut menu = MenuBuilder::new(app);
     // Sur macOS, le premier menu porte le nom de l'application.
@@ -501,6 +551,7 @@ fn set_ui_language(app: tauri::AppHandle, lang: String) -> Result<String, String
 pub fn run() {
     tauri::Builder::default()
         .manage(PendingOpen(Mutex::new(None)))
+        .manage(PreviewCache(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             build_menu(app.handle())?;

@@ -18,7 +18,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/editor-en.png" alt="Manuce: chapters on the left, the text editor in the middle, the book settings on the right" width="860">
+  <img src="docs/images/editor-en.png" alt="Manuce, Write: the chapters on the left, the text in the middle" width="860">
+  <img src="docs/images/layout-en.png" alt="Manuce, Layout: two facing pages of the print book, with the settings on the right" width="860">
 </p>
 
 Manuce is an open-source alternative to **Vellum** ($199.99 to $249.99, Mac
@@ -68,6 +69,8 @@ print cover with the right spine width. Your files stay on your computer.
 - **Large print edition**: the same text in 16 points or more, with its own trim
   size, ISBN and cover, to publish as a separate book.
 - **Box sets**: several volumes of a series in a single ebook.
+- **Pages linked to the text**: the layout opens where you were writing, and a
+  click on a printed paragraph takes you back to it.
 - **Preview by device**: see each section as on a Kindle, a Kobo, a phone or a
   tablet.
 - **Print cover**: spine width from page count and paper, bleed, free barcode

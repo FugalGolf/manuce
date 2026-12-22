@@ -2,6 +2,29 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **Pages linked to the text**: *Layout* opens on the page of the paragraph you
+  were writing. Click a paragraph on the page to go back to it in the text.
+- The chapter list and the settings can be hidden (⇧⌘L / Ctrl+Shift+L).
+- Arrow keys turn the pages of the previews; on the device previews, the next
+  chapter follows the last page.
+
+### Changed
+
+- **New interface in three workspaces**, one for each stage of the work:
+  - *Write* (⌘1): the text has the window to itself, next to the chapters. The
+    title and subtitle are at the top of the page.
+  - *Layout* (⌘2): two facing pages, the large print edition, the device
+    previews or the cover, as large as the window allows, next to their settings.
+  - *Publish* (⌘3): the book details, the pre-publication check (it runs by
+    itself) and every export in one place.
+- Buttons say what they do in words instead of symbols.
+- Turning the pages of the print preview no longer typesets the book again.
+- *Open* and *Reimport* are in the *File* menu.
+
 ## [0.9.0] — 2026-12-22
 
 ### Added

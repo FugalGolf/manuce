@@ -15,16 +15,18 @@ use std::sync::LazyLock;
 use chrono::Datelike;
 use serde::Serialize;
 use typst::diag::{FileError, FileResult, SourceDiagnostic, Warned};
-use typst::foundations::{Bytes, Datetime, Duration, Smart};
+use typst::foundations::{Bytes, Datetime, Duration, Label, Selector, Smart, Value};
+use typst::introspection::{Introspector, MetadataElem};
+use typst::layout::Abs;
 use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
 use typst::text::{Font, FontBook};
-use typst::utils::LazyHash;
+use typst::utils::{LazyHash, PicoStr};
 use typst::{Library, LibraryExt, World, WorldExt};
 use typst_layout::PagedDocument;
 
-use super::prepare::{RenderData, Target, kdp_min_inner_mm, prepare};
+use super::prepare::{RenderChapter, RenderData, Target, kdp_min_inner_mm, prepare};
 use crate::Error;
-use crate::model::{Book, Printer};
+use crate::model::{Block, Book, Printer};
 use crate::themes::{self, BASE_TYP, Theme};
 
 /// Résultat d'une mise en page imprimée.
@@ -188,17 +190,18 @@ pub(crate) fn pdf_bytes(document: &PagedDocument, identifier: &str) -> Result<Ve
 
 /// Compose l'intérieur sans produire de fichier : nombre de pages, marges, avertissements.
 pub fn print_report(book: &Book) -> Result<PrintReport, Error> {
-    Ok(compose(book, false)?.1)
+    Ok(compose(book, false, false)?.1)
 }
 
 /// Compose le livre en ajustant la marge intérieure au nombre de pages
 /// (règles d'Amazon KDP, qui conviennent aussi aux autres imprimeurs).
 ///
 /// `strict` : une image illisible est une erreur (export), et non un simple
-/// avertissement (aperçu, contrôle).
-fn compose(book: &Book, strict: bool) -> Result<(PagedDocument, PrintReport), Error> {
+/// avertissement (aperçu, contrôle). `trace` : pose les repères de l'aperçu.
+fn compose(book: &Book, strict: bool, trace: bool) -> Result<(PagedDocument, PrintReport, RenderData), Error> {
     let theme = themes::get(&book.settings.theme)?;
     let mut data = prepare(book, Target::Print)?;
+    data.trace = trace;
     if strict {
         data.require_images()?;
     }
@@ -238,20 +241,115 @@ fn compose(book: &Book, strict: bool) -> Result<(PagedDocument, PrintReport), Er
         warnings,
         layout_warnings: typst_warnings,
     };
-    Ok((document, report))
+    Ok((document, report, data))
 }
 
 /// Produit le PDF imprimable.
 pub fn export_pdf(book: &Book) -> Result<PrintOutput, Error> {
-    let (document, report) = compose(book, true)?;
+    let (document, report, _) = compose(book, true, false)?;
     let pdf = pdf_bytes(&document, &book.metadata.identifier)?;
     Ok(PrintOutput { pdf, report })
 }
 
+/// Endroit de la page où commence une section ou un bloc de texte.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Place {
+    /// Identifiant de la section.
+    pub section: String,
+    /// Indice du bloc dans la section. `None` : le début de la section ; le
+    /// nombre de blocs : sa fin.
+    pub block: Option<usize>,
+    /// Page, à partir de 1.
+    pub page: usize,
+    /// Hauteur dans la page, de 0 (en haut) à 1.
+    pub y: f64,
+}
+
+/// Livre composé pour l'aperçu : on y feuillette sans tout recomposer.
+pub struct PrintPreview {
+    document: PagedDocument,
+    pub report: PrintReport,
+    /// Dans l'ordre du livre.
+    pub places: Vec<Place>,
+}
+
+impl PrintPreview {
+    /// Pages en SVG (`first` : à partir de 0).
+    pub fn pages(&self, first: usize, count: usize) -> Vec<String> {
+        let options = typst_svg::SvgOptions::default();
+        self.document.pages().iter().skip(first).take(count).map(|p| typst_svg::svg(p, &options)).collect()
+    }
+
+    /// Page (à partir de 1) où commence ce bloc ou, à défaut, sa section.
+    pub fn page_of(&self, section: &str, block: Option<usize>) -> Option<usize> {
+        // `None` est plus petit que tout indice : le début de la section convient toujours.
+        self.places.iter().rfind(|p| p.section == section && p.block <= block).map(|p| p.page)
+    }
+}
+
+/// Compose le livre pour l'aperçu.
+pub fn preview(book: &Book) -> Result<PrintPreview, Error> {
+    let (document, report, data) = compose(book, false, true)?;
+    let places = places(&document, &data);
+    Ok(PrintPreview { document, report, places })
+}
+
+/// Relève les repères posés par `base.typ` : `(section: id)` puis `(block: indice)`.
+fn places(document: &PagedDocument, data: &RenderData) -> Vec<Place> {
+    let introspector = document.introspector();
+    let label = Label::new(PicoStr::intern("manuce-place")).expect("repère non vide");
+    let mut chapter: Option<&RenderChapter> = None;
+    let mut places = Vec::new();
+    for mark in introspector.query(&Selector::Label(label)) {
+        let (Some(location), Some(metadata)) = (mark.location(), mark.to_packed::<MetadataElem>()) else { continue };
+        let block = match &metadata.value {
+            Value::Str(id) => {
+                chapter = data.lead.iter().chain(&data.chapters).find(|c| c.id == id.as_str());
+                None
+            }
+            // Fin de la section.
+            Value::Int(-1) => chapter.and_then(|c| data.lengths.get(&c.id)).copied(),
+            Value::Int(i) => chapter.and_then(|c| c.places.get(*i as usize)).copied(),
+            _ => continue,
+        };
+        let (Some(chapter), Some(position)) = (chapter, introspector.position(location)) else { continue };
+        let page = position.page.get();
+        // Dans une ligne de texte, le repère est posé sur la ligne de base : on remonte en haut des lettres.
+        let rendered = block.and_then(|b| chapter.places.iter().position(|p| *p == b));
+        let opening = chapter.blocks.iter().position(|b| !matches!(b, Block::Image(_)));
+        let on_baseline = rendered.is_some_and(|i| {
+            !matches!(chapter.blocks[i], Block::Image(_)) && !(chapter.drop_cap && Some(i) == opening)
+        });
+        let em = f64::from(data.layout.font_size_pt);
+        // La fin d'une section se place sous les lettres de la dernière ligne.
+        let end = block == data.lengths.get(&chapter.id).copied();
+        let shift = Abs::pt(if on_baseline {
+            -0.9 * em
+        } else if end {
+            0.3 * em
+        } else {
+            0.0
+        });
+        let height = document.pages()[page - 1].frame.height();
+        places.push(Place {
+            section: chapter.id.clone(),
+            block,
+            page,
+            y: ((position.point.y + shift) / height).max(0.0),
+        });
+    }
+    places
+}
+
 /// Aperçu : les premières pages en SVG.
 pub fn preview_svg(book: &Book, first_page: usize, count: usize) -> Result<(Vec<String>, PrintReport), Error> {
-    let (document, report) = compose(book, false)?;
-    let options = typst_svg::SvgOptions::default();
-    let pages = document.pages().iter().skip(first_page).take(count).map(|p| typst_svg::svg(p, &options)).collect();
-    Ok((pages, report))
+    let preview = preview(book)?;
+    Ok((preview.pages(first_page, count), preview.report))
+}
+
+/// Les pages telles qu'exportées, sans les repères de l'aperçu.
+#[cfg(test)]
+pub(crate) fn plain_pages(book: &Book) -> Vec<String> {
+    let (document, ..) = compose(book, true, false).unwrap();
+    document.pages().iter().map(|p| typst_svg::svg(p, &typst_svg::SvgOptions::default())).collect()
 }

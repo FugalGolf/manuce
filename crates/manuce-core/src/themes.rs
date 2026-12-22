@@ -175,4 +175,40 @@ mod tests {
             assert!(out.report.layout_warnings.is_empty(), "{} : {:?}", theme.id, out.report.layout_warnings);
         }
     }
+
+    /// Les repères de l'aperçu disent où est chaque paragraphe, sans déplacer
+    /// une seule lettre : l'aperçu reste identique au livre exporté.
+    #[test]
+    fn preview_places_do_not_change_the_pages() {
+        let long = "Une phrase assez longue pour remplir plusieurs lignes de la page. ".repeat(25);
+        let mut book = import_markdown(&format!(
+            "---\ntitre: Essai\nauteur: A. B.\n---\n# Première partie : L'été\n\n# Chapitre 1 : Un\n\nBonjour *vous*[^1]. {long}\n\n\
+             {long}\n\n***\n\n## Intertitre\n\n{long}\n\n> {long}\n\n{long}\n\n# Chapitre 2\n\n{long}\n\nFin.\n\n[^1]: Note.\n"
+        ))
+        .unwrap();
+        // Un paragraphe vide n'est pas composé, mais compte dans les indices.
+        let empty = crate::model::Block::Paragraph { inlines: Vec::new(), align: Default::default() };
+        book.chapters[1].blocks.insert(1, empty);
+        for theme in THEMES {
+            for lines in [crate::model::DropCap::None, crate::model::DropCap::ThreeLines] {
+                book.settings.theme = theme.id.into();
+                book.settings.drop_cap = lines;
+                let preview = crate::export::pdf::preview(&book).unwrap();
+                let plain = crate::export::pdf::plain_pages(&book);
+                assert!(preview.pages(0, 999) == plain, "{} : les repères changent la mise en page", theme.id);
+
+                let chapter = &book.chapters[1];
+                let found: Vec<_> = preview.places.iter().filter(|p| p.section == chapter.id).collect();
+                let blocks: Vec<_> = found.iter().filter_map(|p| p.block).collect();
+                let expected: Vec<_> = (0..=chapter.blocks.len()).filter(|i| *i != 1).collect();
+                assert_eq!(blocks, expected, "{}", theme.id);
+                assert!(found.windows(2).all(|w| (w[0].page, w[0].y) <= (w[1].page, w[1].y)), "{found:?}");
+                assert_eq!(preview.page_of(&chapter.id, None), Some(found[0].page));
+                // Le paragraphe vide renvoie à celui qui le précède.
+                assert_eq!(preview.page_of(&chapter.id, Some(1)), preview.page_of(&chapter.id, Some(0)));
+                assert!(preview.page_of(&book.chapters[2].id, None) > preview.page_of(&chapter.id, Some(0)));
+                assert_eq!(preview.page_of("inconnu", None), None);
+            }
+        }
+    }
 }

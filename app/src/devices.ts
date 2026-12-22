@@ -100,10 +100,10 @@ export class DevicePreview {
     window.addEventListener("resize", () => this.fit());
   }
 
-  /** Montre un chapitre ; `restart` : depuis sa première page. */
-  show(html: string, restart: boolean) {
+  /** Montre un chapitre, depuis sa première ou sa dernière page, ou sans tourner la page. */
+  show(html: string, at: "start" | "end" | "stay") {
     this.html = html;
-    if (restart) this.page = this.place = 0;
+    if (at !== "stay") this.page = this.place = at === "end" ? Number.MAX_SAFE_INTEGER : 0;
     this.render();
   }
 
@@ -129,9 +129,13 @@ export class DevicePreview {
     return this.scale < TEXT_SCALES.length - 1;
   }
 
-  turn(step: number) {
-    this.goTo(this.page + step);
+  /** Tourne la page ; faux au bout du chapitre. */
+  turn(step: number): boolean {
+    const next = this.page + step;
+    if (next < 0 || next >= this.pages) return false;
+    this.goTo(next);
     this.place = this.page / this.pages;
+    return true;
   }
 
   /**
@@ -171,6 +175,7 @@ export class DevicePreview {
     // La dernière colonne n'a pas de marge à sa droite : on arrondit vers le haut.
     this.pages = Math.max(1, Math.ceil((body.scrollWidth - this.device.margin[0]) / this.device.width));
     this.goTo(this.resized ? Math.floor(this.place * this.pages + 0.001) : this.page);
+    if (!this.resized) this.place = this.page / this.pages;
     this.resized = false;
   }
 
@@ -184,9 +189,10 @@ export class DevicePreview {
   /** Réduit l'écran pour qu'il tienne dans le panneau, sans jamais l'agrandir. */
   private fit() {
     const d = this.device;
-    const room = this.screen.parentElement!.clientWidth - 24;
-    if (room <= 0) return;
-    const k = Math.min(1, room / d.width, Math.max(360, window.innerHeight - 300) / d.height);
+    const room = this.screen.parentElement!;
+    // 18 px : le cadre de l'appareil.
+    const k = Math.min(1, (room.clientWidth - 18) / d.width, (room.clientHeight - 18) / d.height);
+    if (k <= 0) return;
     this.frame.style.width = `${d.width}px`;
     this.frame.style.height = `${d.height}px`;
     this.frame.style.transform = `scale(${k})`;
