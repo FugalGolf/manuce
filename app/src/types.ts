@@ -109,10 +109,17 @@ export type SceneBreakStyle =
   | "line"
   | "blank";
 
+export interface CustomFont {
+  family: string;
+  files: string[];
+}
+
 export interface Settings {
   theme: string;
   /** Police du texte imprimé (absente : celle du thème). */
   font?: string | null;
+  /** Police personnelle, utilisée quand `font` vaut `custom`. */
+  custom_font?: CustomFont | null;
   trim: string;
   font_size_pt: number;
   typography: { smart_quotes: boolean; french_spacing: boolean | null };

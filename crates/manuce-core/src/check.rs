@@ -699,6 +699,12 @@ pub fn check(book: &Book, layout: bool) -> Vec<Issue> {
                 if let Some(w) = cover::spine_warning(book, &cover::layout(book, report.pages)) {
                     issues.push(Issue::new(Severity::Warning, "cover_spine_estimated", w));
                 }
+                if let Some(reason) = report.missing_font {
+                    issues.push(Issue::new(Severity::Error, "font_missing", tr!("police : {error}", error = reason)));
+                }
+                for w in report.font_warnings {
+                    issues.push(Issue::new(Severity::Warning, "font_warning", w));
+                }
                 for w in &report.layout_warnings {
                     issues.push(Issue::new(Severity::Info, "layout_warning", w.clone()));
                 }

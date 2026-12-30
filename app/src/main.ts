@@ -539,7 +539,7 @@ function renderInspector() {
   const s = book.settings;
   ($("set-theme") as HTMLSelectElement).value = s.theme;
   $("theme-desc").textContent = state.catalog?.themes.find((t) => t.id === s.theme)?.description ?? "";
-  ($("set-font") as HTMLSelectElement).value = s.font ?? "";
+  renderFonts();
   ($("set-trim") as HTMLSelectElement).value = s.trim;
   ($("set-size") as HTMLInputElement).value = String(s.font_size_pt);
   ($("set-smart") as HTMLInputElement).checked = s.typography.smart_quotes;
@@ -555,6 +555,45 @@ function renderInspector() {
   renderLarge();
   renderStoresCount();
   renderExports();
+}
+
+/** Les polices fournies, celle de l'auteur, et de quoi en choisir une autre. */
+function renderFonts() {
+  const s = state.book!.settings;
+  const options: [string, string][] = [["", t("Celle du thème")]];
+  for (const f of state.catalog?.fonts ?? []) options.push([f.id, f.name]);
+  if (s.custom_font) options.push([CUSTOM_FONT, s.custom_font.family]);
+  options.push([CHOOSE_FONT, t("Choisir une police…")]);
+  const select = $("set-font") as HTMLSelectElement;
+  select.innerHTML = options.map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join("");
+  select.value = options.some(([k]) => k === s.font) ? s.font! : "";
+}
+
+const CUSTOM_FONT = "custom";
+const CHOOSE_FONT = "choose";
+
+/** Une police de l'ordinateur pour le texte imprimé. */
+async function chooseFont() {
+  const book = state.book!;
+  try {
+    const path = await open({
+      multiple: false,
+      title: t("Choisir une police"),
+      filters: [{ name: t("Polices"), extensions: ["ttf", "otf", "ttc", "otc"] }],
+    });
+    if (typeof path !== "string" || state.book !== book) return;
+    const font = await api.chooseFont(path);
+    if (state.book !== book) return;
+    change(null, () => {
+      book.settings.custom_font = font;
+      book.settings.font = CUSTOM_FONT;
+    });
+    setStatus(t("Police du texte imprimé : {name}", { name: font.family }));
+  } catch (e) {
+    await showError(e);
+  } finally {
+    if (state.book) renderFonts();
+  }
 }
 
 /** Ce que contiendra chaque fichier, dans « Publier ». */
@@ -1548,7 +1587,7 @@ function renderIssues() {
     const where = chapter >= 0 ? chapterLabel(chapter) : "";
     const ex = issue.excerpt;
     const field = fieldFor(issue) !== null;
-    const goto = chapter >= 0 || field || /^(cover_|print_|spine_|source_changed|isbn_large)/.test(issue.code);
+    const goto = chapter >= 0 || field || /^(cover_|print_|font_|spine_|source_changed|isbn_large)/.test(issue.code);
     html += `<li class="issue ${issue.severity}${goto ? " goto" : ""}" data-issue="${index}">
       <span class="sev">${SEVERITY[issue.severity].icon}</span>
       <div>
@@ -1612,7 +1651,7 @@ function goToIssue(index: number) {
     showSpace("layout");
   } else if (issue.code === "source_changed") {
     runAction("reimport");
-  } else if (issue.code.startsWith("print_")) {
+  } else if (issue.code.startsWith("print_") || issue.code.startsWith("font_")) {
     showLayout("inside", "print");
     showSpace("layout");
   } else if (issue.code.startsWith("isbn_large")) {
@@ -1899,7 +1938,7 @@ async function confirmDiscard(): Promise<boolean> {
   return ok;
 }
 
-const MANUSCRIPT_EXTENSIONS = ["docx", "md", "markdown", "txt"];
+const MANUSCRIPT_EXTENSIONS = ["docx", "odt", "md", "markdown", "txt"];
 /** `.recto` : ancien nom des projets, avant que Recto ne devienne Manuce. */
 const isProject = (path: string) => /\.(manuce|recto)$/i.test(path);
 
@@ -2276,34 +2315,42 @@ async function exportSample() {
   }
 }
 
-/** Document Word pour la relecture ; il peut devenir le manuscrit du livre. */
-async function exportWord() {
+/** Document Word ou LibreOffice pour la relecture ; il peut devenir le manuscrit du livre. */
+async function exportManuscript() {
   const book = state.book;
   if (!book) return;
   const adopt = ($("wd-adopt") as HTMLInputElement).checked;
+  const ext = ($("wd-format") as HTMLSelectElement).value;
   ($("word-dialog") as HTMLDialogElement).close();
-  const path = await save({
-    defaultPath: withExtension(state.projectPath, book.metadata.title, "docx").replace(
-      /\.docx$/,
-      `-${t("relecture")}.docx`,
-    ),
-    filters: [{ name: "Word", extensions: ["docx"] }],
-  });
-  if (!path) return;
+  let path: string | null = withExtension(state.projectPath, book.metadata.title, ext).replace(
+    /\.\w+$/,
+    `-${t("relecture")}.${ext}`,
+  );
+  // L'extension décide du format. Si elle manque, on propose le nom complet :
+  // la fenêtre d'enregistrement prévient alors si ce fichier existe déjà.
+  for (;;) {
+    path = await save({
+      defaultPath: path,
+      filters: [{ name: ext === "odt" ? "LibreOffice" : "Word", extensions: [ext] }],
+    });
+    if (!path) return;
+    if (path.toLowerCase().endsWith(`.${ext}`)) break;
+    path += `.${ext}`;
+  }
   const samePath = (a: string, b: string) => a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
   if (book.source && samePath(path, book.source.path)) {
     const ok = await ask(
       t("« {name} » est le manuscrit d’origine. Le remplacer par le texte du livre tel qu’il est dans Manuce ?", {
         name: baseName(path),
       }),
-      { title: t("Exporter pour Word"), kind: "warning", okLabel: t("Remplacer"), cancelLabel: t("Annuler") },
+      { title: t("Exporter pour un correcteur"), kind: "warning", okLabel: t("Remplacer"), cancelLabel: t("Annuler") },
     );
     if (!ok) return;
   }
   try {
-    setStatus(t("Création du document Word…"));
+    setStatus(t("Création du document…"));
     const revision = state.revision;
-    const next = await api.exportDocx(path, book, adopt);
+    const next = await api.exportManuscript(path, book, adopt);
     if (next && state.book === book && state.revision === revision) {
       // Le livre ne change pas : seules l'origine des sections et la source changent.
       change(null, () => {
@@ -2319,8 +2366,8 @@ async function exportWord() {
     }
     setStatus(
       next
-        ? t("Document Word créé : {name}. C’est désormais le manuscrit du livre.", { name: baseName(path) })
-        : t("Document Word créé : {name}", { name: baseName(path) }),
+        ? t("Document créé : {name}. C’est désormais le manuscrit du livre.", { name: baseName(path) })
+        : t("Document créé : {name}", { name: baseName(path) }),
     );
   } catch (e) {
     await showError(e);
@@ -2400,7 +2447,7 @@ async function reimportManuscript(other = false) {
     }
     const chosen = await open({
       multiple: false,
-      filters: [{ name: t("Manuscrit"), extensions: ["docx", "md", "markdown", "txt"] }],
+      filters: [{ name: t("Manuscrit"), extensions: MANUSCRIPT_EXTENSIONS }],
     });
     if (typeof chosen !== "string") return;
     path = chosen;
@@ -2594,8 +2641,10 @@ function runAction(id: string) {
       return void reimportManuscript();
     case "reimport-other":
       return void reimportManuscript(true);
-    case "export-docx":
+    case "export-manuscript":
       if (!state.book) return;
+      // Le correcteur reçoit d'office le format du manuscrit.
+      ($("wd-format") as HTMLSelectElement).value = /\.odt$/i.test(state.book.source?.path ?? "") ? "odt" : "docx";
       return void ($("word-dialog") as HTMLDialogElement).showModal();
     case "box-set":
       return openBoxDialog();
@@ -2694,7 +2743,7 @@ function fillSelects() {
   fill("cv-printer", Object.entries(PRINTER_LABELS).map(([k, v]) => [k, t(v)]));
   if (state.catalog) {
     fill("set-theme", state.catalog.themes.map((th) => [th.id, th.name]));
-    fill("set-font", [["", t("Celle du thème")], ...state.catalog.fonts.map((f): [string, string] => [f.id, f.name])]);
+    if (state.book) renderFonts();
     fill("set-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
     fill("lp-trim", state.catalog.trims.map((tr) => [tr.id, tr.label]));
     fill("bx-store", [["", t("Toutes (EPUB générique)")], ...state.catalog.stores.map((st): [string, string] => [st.id, st.name])]);
@@ -2733,7 +2782,7 @@ function wire() {
   $("banner-reimport").onclick = () => runAction("reimport");
   window.addEventListener("focus", () => void checkSource());
   $("btn-save").onclick = () => runAction("save");
-  $("wd-ok").onclick = () => void exportWord();
+  $("wd-ok").onclick = () => void exportManuscript();
   $("wd-cancel").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
   $("wd-close").onclick = () => ($("word-dialog") as HTMLDialogElement).close();
   $("sa-ok").onclick = () => void exportSample();
@@ -2874,6 +2923,7 @@ function wire() {
   });
   $("set-font").addEventListener("change", (e) => {
     const font = (e.target as HTMLSelectElement).value;
+    if (font === CHOOSE_FONT) return void chooseFont();
     change(null, () => {
       if (font) s().font = font;
       else delete s().font;

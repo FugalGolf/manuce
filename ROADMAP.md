@@ -36,13 +36,15 @@ Word sans mise en forme, peu de contrôle sur les pages spéciales).
 - [ ] Couverture : formats d'autres imprimeurs (IngramSpark, imprimeurs européens), couverture rigide
 - [x] Lettrines (initiale sur 2 ou 3 lignes)
 - [x] Ornements de scène au choix
+- [x] Manuscrits LibreOffice (.odt) : import, réimport et export pour le correcteur
 - [x] Images dans le texte (import Word et Markdown, légende, description, pleine page)
 - [x] Liens propres à chaque revendeur (Amazon, Kobo, Apple…) dans un même projet, un EPUB par boutique
 - [x] Notes de bas de page (import Word et Markdown, PDF en bas de page, EPUB en fenêtre)
 - [ ] Option « notes en fin de chapitre / de livre » pour l'imprimé
 - [x] Parties (« Première partie ») au-dessus des chapitres
 - [x] Polices libres embarquées (EB Garamond, Alegreya, Spectral)
-- [ ] Polices du système
+- [x] Police personnelle, à partir de son fichier
+- [ ] Liste des polices installées sur l'ordinateur
 - [x] Trois nouveaux thèmes : Aldin, Conte, Suspense
 - [ ] Encore plus de thèmes (contributions bienvenues)
 

@@ -28,7 +28,7 @@
     "targets": "all",
     "category": "Productivity",
     "shortDescription": "Book formatting: EPUB and print-ready PDF",
-    "longDescription": "Manuce turns a Word or Markdown manuscript into an EPUB ebook and a print-ready PDF for Amazon KDP and other stores and printers. Free, open source and offline.",
+    "longDescription": "Manuce turns a Word, LibreOffice or Markdown manuscript into an EPUB ebook and a print-ready PDF for Amazon KDP and other stores and printers. Free, open source and offline.",
     "copyright": "The Manuce contributors — GPL-3.0-or-later",
     "icon": [
       "icons/32x32.png",

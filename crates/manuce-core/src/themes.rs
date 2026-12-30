@@ -72,6 +72,9 @@ pub static FONTS: &[BookFont] = &[
 /// Polices réservées aux titres des thèmes.
 pub static TITLE_FONTS: &[&[u8]] = font_files!["barlow-condensed/BarlowCondensed-SemiBold.ttf"];
 
+/// Valeur de `settings.font` pour la police personnelle (`settings.custom_font`).
+pub const CUSTOM_FONT: &str = "custom";
+
 pub fn font(id: &str) -> Option<&'static BookFont> {
     FONTS.iter().find(|f| f.id == id)
 }

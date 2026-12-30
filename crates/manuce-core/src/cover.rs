@@ -400,7 +400,8 @@ fn build(book: &Book, template: bool) -> Result<(typst_layout::PagedDocument, Co
         labels: GuideLabels::new(),
     };
     files.push(("/cover.json", serde_json::to_vec(&data)?));
-    let (document, typst_warnings) = compile_typst(&[("/main.typ", COVER_MAIN), ("/cover.typ", COVER_TYP)], files)?;
+    let (document, typst_warnings) =
+        compile_typst(&[("/main.typ", COVER_MAIN), ("/cover.typ", COVER_TYP)], files, &[])?;
     warnings.extend(typst_warnings);
     Ok((document, CoverReport { layout, front_dpi: dpi, warnings, summary }))
 }

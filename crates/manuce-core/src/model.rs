@@ -390,6 +390,9 @@ pub struct Settings {
     /// Police du texte (voir [`crate::themes::FONTS`]). `None` : celle du thème.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Police personnelle, utilisée quand `font` vaut [`crate::themes::CUSTOM_FONT`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub custom_font: Option<CustomFont>,
     /// Format du livre imprimé.
     pub trim: TrimSize,
     /// Taille du texte courant, en points.
@@ -410,6 +413,7 @@ impl Default for Settings {
         Self {
             theme: "classique".into(),
             font: None,
+            custom_font: None,
             trim: TrimSize::default(),
             font_size_pt: 11.0,
             typography: TypographySettings::default(),
@@ -419,6 +423,14 @@ impl Default for Settings {
             large_print: false,
         }
     }
+}
+
+/// Police choisie par l'auteur sur son ordinateur (voir [`crate::fonts`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomFont {
+    pub family: String,
+    /// Fichiers de la police : normal, italique, gras… (chemins complets).
+    pub files: Vec<String>,
 }
 
 /// Lettrine : grande initiale au début de chaque chapitre.

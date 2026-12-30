@@ -40,15 +40,16 @@ fn toggle(node: Option<Node>) -> Option<bool> {
     node.map(|n| !matches!(val(n), Some("false" | "0" | "off" | "none")))
 }
 
-fn parse_xml(xml: &str) -> Result<Document<'_>, Error> {
+pub(super) fn parse_xml(xml: &str) -> Result<Document<'_>, Error> {
     Ok(Document::parse_with_options(xml, ParsingOptions { allow_dtd: true, ..ParsingOptions::default() })?)
 }
 
+/// Mise en forme d'un passage ; `None` : rien de précisé, le style décide.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct RunFormat {
-    italic: Option<bool>,
-    bold: Option<bool>,
-    small_caps: Option<bool>,
+pub(super) struct RunFormat {
+    pub italic: Option<bool>,
+    pub bold: Option<bool>,
+    pub small_caps: Option<bool>,
 }
 
 impl RunFormat {
@@ -64,7 +65,7 @@ impl RunFormat {
     }
 
     /// Les valeurs définies ici l'emportent sur celles de `base`.
-    fn over(self, base: RunFormat) -> RunFormat {
+    pub fn over(self, base: RunFormat) -> RunFormat {
         RunFormat {
             italic: self.italic.or(base.italic),
             bold: self.bold.or(base.bold),
@@ -165,7 +166,9 @@ impl Styles {
             if matches!(name, "caption" | "légende") {
                 return RawKind::Caption;
             }
-            if matches!(name, "quote" | "intense quote" | "block text" | "citation" | "citation intense") {
+            // « Quotations » : le style de LibreOffice, enregistré en .docx.
+            if matches!(name, "quotations" | "quote" | "intense quote" | "block text" | "citation" | "citation intense")
+            {
                 return RawKind::Quote;
             }
             if let Some(l) = info.outline_level.filter(|l| *l < 9) {
@@ -219,16 +222,21 @@ fn parse_notes(xml: &str, tag: &str, ctx: &Ctx) -> Result<HashMap<String, Vec<In
         let Some(id) = note.attribute((W, "id")) else { continue };
         let mut paras = Vec::new();
         collect_paragraphs(note, ctx, &mut paras);
-        let mut inlines = Vec::new();
-        for p in paras.into_iter().filter(|p| !p.inlines.is_empty()) {
-            if !inlines.is_empty() {
-                inlines.push(Inline::Break);
-            }
-            inlines.extend(p.inlines);
-        }
-        out.insert(id.to_string(), clean_inlines(inlines));
+        out.insert(id.to_string(), note_text(paras));
     }
     Ok(out)
+}
+
+/// Le texte d'une note : ses paragraphes, séparés par des retours à la ligne.
+pub(super) fn note_text(paras: Vec<RawPara>) -> Vec<Inline> {
+    let mut inlines = Vec::new();
+    for p in paras.into_iter().filter(|p| !p.inlines.is_empty()) {
+        if !inlines.is_empty() {
+            inlines.push(Inline::Break);
+        }
+        inlines.extend(p.inlines);
+    }
+    clean_inlines(inlines)
 }
 
 /// Lit `word/_rels/document.xml.rels` : les cibles des liens externes.
@@ -313,26 +321,27 @@ fn hyperlink_instr(instr: &str) -> Option<String> {
 }
 
 /// Garde les liens web et courriel ; ignore les liens internes au document.
-fn web_link(url: &str) -> Option<String> {
+pub(super) fn web_link(url: &str) -> Option<String> {
     let url = url.trim();
     let lower = url.to_lowercase();
     (lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:"))
         .then(|| url.to_string())
 }
 
-struct RunCollector {
-    inlines: Vec<Inline>,
+/// Le contenu d'un paragraphe, à mesure qu'on le lit.
+pub(super) struct RunCollector {
+    pub inlines: Vec<Inline>,
     /// Lien en cours (élément `w:hyperlink` ou champ HYPERLINK).
-    link: Option<Link>,
+    pub link: Option<Link>,
     /// Champs Word ouverts : instruction, et s'ils ont posé un lien.
     fields: Vec<(String, bool)>,
     /// Images rencontrées avant le texte du paragraphe, et ensuite.
-    images_before: Vec<Picture>,
-    images_after: Vec<Picture>,
+    images_before: Vec<RawPara>,
+    images_after: Vec<RawPara>,
 }
 
 impl RunCollector {
-    fn new() -> RunCollector {
+    pub fn new() -> RunCollector {
         RunCollector {
             inlines: Vec::new(),
             link: None,
@@ -344,12 +353,28 @@ impl RunCollector {
 
     /// Dans Manuce, une image est un bloc : celle qui se trouve au milieu d'un
     /// paragraphe est placée juste après lui.
-    fn push_images(&mut self, images: Vec<Picture>) {
-        let started = !plain_text(&self.inlines).trim().is_empty();
-        if started { &mut self.images_after } else { &mut self.images_before }.extend(images);
+    pub fn push_images(&mut self, images: Vec<Picture>) {
+        self.push_blocks(images.into_iter().map(RawPara::image).collect());
     }
 
-    fn push_text(&mut self, text: &str, fmt: RunFormat) {
+    /// De même pour ce qui accompagne l'image (sa légende).
+    pub fn push_blocks(&mut self, blocks: Vec<RawPara>) {
+        let started = !plain_text(&self.inlines).trim().is_empty();
+        if started { &mut self.images_after } else { &mut self.images_before }.extend(blocks);
+    }
+
+    /// Le paragraphe, entouré des images qu'il contenait.
+    pub fn finish(mut self, kind: RawKind, align: Align, out: &mut Vec<RawPara>) {
+        if matches!(kind, RawKind::Heading(_) | RawKind::Title) {
+            // Une image dans un titre appartient à la section qu'il ouvre.
+            self.images_after.splice(0..0, std::mem::take(&mut self.images_before));
+        }
+        out.extend(self.images_before);
+        out.push(RawPara { align, ..RawPara::new(kind, self.inlines) });
+        out.extend(self.images_after);
+    }
+
+    pub fn push_text(&mut self, text: &str, fmt: RunFormat) {
         let mut inline = Inline::styled(
             text,
             fmt.italic.unwrap_or(false),
@@ -480,13 +505,7 @@ fn parse_paragraph(p: Node, ctx: &Ctx, out: &mut Vec<RawPara>) {
     };
     let mut collector = RunCollector::new();
     walk_runs(p, ctx, para_fmt, &mut collector);
-    if matches!(kind, RawKind::Heading(_) | RawKind::Title) {
-        // Une image dans un titre appartient à la section qu'il ouvre.
-        collector.images_after.splice(0..0, std::mem::take(&mut collector.images_before));
-    }
-    out.extend(collector.images_before.into_iter().map(RawPara::image));
-    out.push(RawPara { align, ..RawPara::new(kind, collector.inlines) });
-    out.extend(collector.images_after.into_iter().map(RawPara::image));
+    collector.finish(kind, align, out);
 }
 
 fn collect_paragraphs(node: Node, ctx: &Ctx, out: &mut Vec<RawPara>) {
@@ -501,7 +520,7 @@ fn collect_paragraphs(node: Node, ctx: &Ctx, out: &mut Vec<RawPara>) {
     }
 }
 
-fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<String>, Error> {
+pub(super) fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Option<String>, Error> {
     let mut file = match zip.by_name(name) {
         Ok(f) => f,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
@@ -513,7 +532,7 @@ fn read_entry(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Op
 }
 
 /// Auteurs « par défaut » que Word inscrit tout seul et qu'il ne faut pas reprendre.
-fn is_generic_author(name: &str) -> bool {
+pub(super) fn is_generic_author(name: &str) -> bool {
     let n = name.trim().to_lowercase();
     n.is_empty()
         || n.contains("microsoft")
@@ -537,7 +556,7 @@ fn apply_core_properties(xml: &str, meta: &mut Metadata) -> Result<(), Error> {
 }
 
 /// Simplifie `fr-FR` en `fr`, mais garde `fr-CH`, `en-GB`…
-fn simplify_language(tag: &str) -> String {
+pub(super) fn simplify_language(tag: &str) -> String {
     let primary = primary_language(tag);
     match crate::model::region(tag) {
         Some(region) if region.to_lowercase() != primary && !(primary == "en" && region == "US") => {
@@ -675,6 +694,16 @@ mod tests {
         assert_eq!(url("moi"), Some(Link::Url("mailto:moi@exemple.fr".into())));
         assert_eq!(url(" ou écrivez-"), None);
         assert_eq!(links.last().unwrap().1, None, "lien interne ignoré");
+    }
+
+    #[test]
+    fn libreoffice_quotations() {
+        let styles = format!(
+            "<w:styles xmlns:w=\"{W}\"><w:style w:type=\"paragraph\" w:styleId=\"Quotations\"><w:name w:val=\"Quotations\"/></w:style></w:styles>"
+        );
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="Quotations"/></w:pPr><w:r><w:t>Citation.</w:t></w:r></w:p>"#;
+        let book = import_docx(&minimal_docx(body, &[("word/styles.xml", &styles)])).unwrap();
+        assert!(matches!(book.chapters[0].blocks[0], crate::model::Block::Quote { .. }));
     }
 
     #[test]

@@ -6,6 +6,7 @@ import type {
   Catalog,
   ChapterKind,
   CoverReport,
+  CustomFont,
   Issue,
   Place,
   PrintReport,
@@ -40,10 +41,12 @@ export const api = {
   exportSample: (path: string, book: Book, chapters: number, url: string | null) =>
     invoke<void>("export_sample", { path, book, chapters, url }),
   /** `large` : l'édition en gros caractères (aussi pour l'aperçu et la couverture). */
+  /** La police que désigne ce fichier, avec l'italique et le gras trouvés à côté. */
+  chooseFont: (path: string) => invoke<CustomFont>("choose_font", { path }),
   exportPdf: (path: string, book: Book, large = false) => invoke<PrintReport>("export_pdf", { path, book, large }),
   /** Avec `adopt`, renvoie le livre dont ce fichier est devenu le manuscrit. */
-  exportDocx: (path: string, book: Book, adopt: boolean) =>
-    invoke<Book | null>("export_docx", { path, book, adopt }),
+  exportManuscript: (path: string, book: Book, adopt: boolean) =>
+    invoke<Book | null>("export_manuscript", { path, book, adopt }),
   /** `at` : une page ou un paragraphe. `reuse` : le livre n'a pas changé, on ne fait que le feuilleter. */
   previewPrint: (
     book: Book,

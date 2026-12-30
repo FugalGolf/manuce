@@ -89,15 +89,18 @@ pub fn read_image(path: &str) -> Result<(Vec<u8>, ImageInfo), String> {
     Ok((data, info))
 }
 
-/// Une image restée dans son document Word : le document et le nom de l'image
-/// dans son archive (`manuscrit.docx#word/media/image1.png`).
+/// Une image restée dans son document : le document et le nom de l'image dans
+/// son archive (`manuscrit.docx#word/media/image1.png`, `manuscrit.odt#Pictures/1.png`).
 fn split_embedded(path: &str) -> Option<(&str, &str)> {
-    path.rsplit_once('#').filter(|(_, entry)| entry.starts_with("word/"))
+    path.rsplit_once('#').filter(|(document, entry)| {
+        let odt = std::path::Path::new(document).extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"));
+        odt || entry.starts_with("word/")
+    })
 }
 
 fn read_bytes(path: &str) -> Option<Vec<u8>> {
-    if let Some((docx, entry)) = split_embedded(path) {
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(docx).ok()?)).ok()?;
+    if let Some((document, entry)) = split_embedded(path) {
+        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(std::fs::File::open(document).ok()?)).ok()?;
         let mut data = Vec::new();
         zip.by_name(entry).ok()?.read_to_end(&mut data).ok()?;
         return Some(data);
@@ -337,19 +340,28 @@ pub(crate) mod tests {
 
     #[test]
     fn pictures_survive_word_and_keep_their_settings() {
-        use crate::export::docx::{adopt_as_manuscript, export_docx};
-        let (dir, mut book) = illustrated("word");
+        pictures_survive("docx");
+    }
+
+    #[test]
+    fn pictures_survive_libreoffice_and_keep_their_settings() {
+        pictures_survive("odt");
+    }
+
+    fn pictures_survive(extension: &str) {
+        use crate::export::{docx::adopt_as_manuscript, export_manuscript};
+        let (dir, mut book) = illustrated(extension);
         book.pictures_mut().next().unwrap().full_page = true;
         book.pictures_mut().nth(1).unwrap().width = 40;
-        let path = dir.join("relecture.docx");
-        std::fs::write(&path, export_docx(&book).unwrap()).unwrap();
+        let path = dir.join("relecture").with_extension(extension);
+        std::fs::write(&path, export_manuscript(&book, &path).unwrap()).unwrap();
         adopt_as_manuscript(&mut book, &path).unwrap();
         let mut fresh = crate::import_file(&path).unwrap();
         let widths: Vec<u8> = fresh.pictures_mut().map(|p| p.width).collect();
         // La carte, très haute, est réduite dans Word pour tenir sur la page ; le
         // réimport lui rend sa largeur (vérifié plus bas).
         assert_eq!(widths, [94, 40, 100]);
-        assert!(fresh.pictures_mut().all(|p| read_image(&p.path).is_ok()), "lues dans le document Word");
+        assert!(fresh.pictures_mut().all(|p| read_image(&p.path).is_ok()), "lues dans le document");
         let (after, report) = crate::reimport::reimport(&book, fresh);
         assert_eq!((report.unchanged, report.updated.len()), (2, 0), "{report:?}");
         for (a, b) in after.chapters.iter().zip(&book.chapters) {

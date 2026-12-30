@@ -2,6 +2,28 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
+## [Unreleased]
+
+### Added
+
+- **LibreOffice manuscripts**: open and reimport `.odt` files, with chapters,
+  italics, footnotes, links, images and their captions. Tracked
+  changes are accepted and comments left out, as with Word.
+- **Export for a proofreader in `.odt`** as well as `.docx`; corrections can be
+  reimported from both.
+- **Your own font** for the printed book: *Layout* › *Settings* › *Choose a
+  font…* takes a `.ttf`, `.otf` or `.ttc` file and finds its italic and bold in
+  the same folder. Manuce warns you when a style or a character is missing, when
+  the file has moved, or when the license does not allow embedding. The project
+  remembers where the font is and does not copy it.
+- Command line: `--police` accepts a font file, and `manuce word -o file.odt`
+  writes a LibreOffice document.
+
+### Fixed
+
+- Quotations written in LibreOffice and saved as `.docx` were imported as
+  ordinary paragraphs.
+
 ## [0.10.0] — 2026-12-22
 
 ### Added

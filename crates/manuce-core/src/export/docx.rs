@@ -45,36 +45,80 @@ struct Parts<'a> {
     placed: usize,                   // images placées dans le texte
 }
 
-struct EmbeddedImage {
+pub(super) struct EmbeddedImage {
     path: String,
-    data: Vec<u8>,
-    info: ImageInfo,
+    pub data: Vec<u8>,
+    pub info: ImageInfo,
 }
 
 impl EmbeddedImage {
-    fn target(&self, index: usize) -> String {
-        format!("media/image{}.{}", index + 1, self.info.format.extension())
+    /// Nom du fichier dans l'archive.
+    pub fn file_name(&self, index: usize) -> String {
+        format!("image{}.{}", index + 1, self.info.format.extension())
     }
+
+    /// Taille dans la page (en EMU, 360 000 par centimètre) d'une image qui
+    /// occupe `percent` de la largeur du texte. Une image très haute est
+    /// réduite pour tenir sur la page, avec sa légende.
+    pub fn size(&self, percent: u8, (text_width, text_height): (u32, u32)) -> (u64, u64) {
+        let (w, h) = (u64::from(self.info.width.max(1)), u64::from(self.info.height.max(1)));
+        let cx = u64::from(text_width) * 635 * u64::from(percent.clamp(10, 100)) / 100;
+        let room = u64::from(text_height.saturating_sub(1200)) * 635;
+        if cx * h / w > room { (room * w / h, room) } else { (cx, cx * h / w) }
+    }
+}
+
+/// Lit une image si elle n'est pas déjà dans la liste ; renvoie son rang.
+pub(super) fn embed(images: &mut Vec<EmbeddedImage>, path: &str) -> Result<usize, Error> {
+    if let Some(index) = images.iter().position(|i| i.path == path) {
+        return Ok(index);
+    }
+    let (data, info) = read_image(path).map_err(Error::Picture)?;
+    images.push(EmbeddedImage { path: path.to_string(), data, info });
+    Ok(images.len() - 1)
+}
+
+/// L'adresse d'un lien. Un lien boutique prend son adresse par défaut
+/// (ou, à défaut, la première adresse de boutique) : le correcteur voit où il mène.
+pub(super) fn link_url(book: &Book, link: &Link) -> Option<String> {
+    match link {
+        Link::Url(u) => Some(u.trim().to_string()).filter(|u| !u.is_empty()),
+        Link::Store { store } => book.store_links.iter().find(|l| &l.id == store).and_then(|l| {
+            Some(l.default_url.trim())
+                .filter(|u| !u.is_empty())
+                .or_else(|| l.urls.values().map(|u| u.trim()).find(|u| !u.is_empty()))
+                .map(str::to_string)
+        }),
+    }
+}
+
+/// Page du document et zone de texte (largeur, hauteur), en vingtièmes de point :
+/// A4 (ou Lettre en anglais américain), marges de 2,5 cm, confortable pour corriger.
+pub(super) fn page_size(book: &Book) -> ((u32, u32), (u32, u32)) {
+    let letter = matches!(book.metadata.language.as_str(), "en" | "en-US");
+    let (w, h) = if letter { (12240, 15840) } else { (11906, 16838) };
+    ((w, h), (w - 2 * MARGIN, h - 2 * MARGIN))
+}
+
+pub(super) const MARGIN: u32 = 1418;
+
+/// Langue complète du document (`fr` → `fr-FR`).
+pub(super) fn language_tag(language: &str) -> String {
+    match language {
+        "fr" => "fr-FR",
+        "en" => "en-US",
+        "de" => "de-DE",
+        "es" => "es-ES",
+        "it" => "it-IT",
+        other => other,
+    }
+    .to_string()
 }
 
 impl Parts<'_> {
     fn link_id(&mut self, url: &str) -> String {
         let next = format!("rIdLink{}", self.links.len() + 1);
         self.links.entry(url.to_string()).or_insert(next).clone()
-    }
-
-    /// L'adresse d'un lien. Un lien boutique prend son adresse par défaut
-    /// (ou, à défaut, la première adresse de boutique) : le correcteur voit où il mène.
-    fn url(&self, link: &Link) -> Option<String> {
-        match link {
-            Link::Url(u) => Some(u.trim().to_string()).filter(|u| !u.is_empty()),
-            Link::Store { store } => self.book.store_links.iter().find(|l| &l.id == store).and_then(|l| {
-                Some(l.default_url.trim())
-                    .filter(|u| !u.is_empty())
-                    .or_else(|| l.urls.values().map(|u| u.trim()).find(|u| !u.is_empty()))
-                    .map(str::to_string)
-            }),
-        }
     }
 }
 
@@ -112,7 +156,7 @@ fn runs(inlines: &[Inline], parts: &mut Parts, in_note: bool) -> String {
         match inline {
             Inline::Break => out.push_str("<w:r><w:br/></w:r>"),
             Inline::Text { text, italic, bold, small_caps, link, .. } => {
-                let url = link.as_ref().and_then(|l| parts.url(l));
+                let url = link.as_ref().and_then(|l| link_url(parts.book, l));
                 match url {
                     Some(url) => {
                         let id = parts.link_id(&url);
@@ -143,26 +187,10 @@ fn runs(inlines: &[Inline], parts: &mut Parts, in_note: bool) -> String {
 }
 
 /// Une image centrée, à la largeur choisie dans Manuce, suivie de sa légende.
-fn picture(p: &Picture, parts: &mut Parts, (text_width, text_height): (u32, u32)) -> Result<String, Error> {
-    let index = match parts.images.iter().position(|i| i.path == p.path) {
-        Some(index) => index,
-        None => {
-            let (data, info) = read_image(&p.path).map_err(Error::Picture)?;
-            parts.images.push(EmbeddedImage { path: p.path.clone(), data, info });
-            parts.images.len() - 1
-        }
-    };
+fn picture(p: &Picture, parts: &mut Parts, text_area: (u32, u32)) -> Result<String, Error> {
+    let index = embed(&mut parts.images, &p.path)?;
     parts.placed += 1;
-    let info = &parts.images[index].info;
-    // En EMU, l'unité des images de Word (635 par vingtième de point).
-    let (w, h) = (u64::from(info.width.max(1)), u64::from(info.height.max(1)));
-    let mut cx = u64::from(text_width) * 635 * u64::from(p.width.clamp(10, 100)) / 100;
-    let mut cy = cx * h / w;
-    // Une image très haute tient sur la page, avec sa légende.
-    let room = u64::from(text_height.saturating_sub(1200)) * 635;
-    if cy > room {
-        (cx, cy) = (room * w / h, room);
-    }
+    let (cx, cy) = parts.images[index].size(p.width, text_area);
     let (n, id) = (parts.placed, index + 1);
     let alt = esc(p.alt.as_deref().unwrap_or_default().trim());
     let drawing = format!(
@@ -195,7 +223,7 @@ fn paragraph(style: Option<&str>, align: Option<&str>, body: &str) -> String {
 }
 
 /// Le titre de section tel que Manuce le reconnaîtra au réimport.
-fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
+pub(super) fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
     let fr = lang == "fr";
     if let Some(n) = number {
         let label = section_label(ch.kind, n, lang);
@@ -223,10 +251,7 @@ fn heading_text(ch: &Chapter, number: Option<u32>, lang: &str) -> String {
 }
 
 fn document_xml(book: &Book, parts: &mut Parts) -> Result<String, Error> {
-    // Page A4 (ou Lettre en anglais américain), marges de 2,5 cm : confortable pour corriger.
-    let letter = matches!(book.metadata.language.as_str(), "en" | "en-US");
-    let (w, h) = if letter { (12240, 15840) } else { (11906, 16838) };
-    let text_area = (w - 2 * 1418, h - 2 * 1418);
+    let ((w, h), text_area) = page_size(book);
     let m = &book.metadata;
     let lang = primary_language(&m.language);
     let mut body = String::new();
@@ -341,18 +366,7 @@ fn footnotes_xml(notes: &[String]) -> String {
 pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
     let mut parts = Parts { book, links: BTreeMap::new(), notes: Vec::new(), images: Vec::new(), placed: 0 };
     let document = document_xml(book, &mut parts)?;
-    let lang_tag = if book.metadata.language.contains('-') {
-        book.metadata.language.clone()
-    } else {
-        match book.metadata.language.as_str() {
-            "fr" => "fr-FR".into(),
-            "en" => "en-US".into(),
-            "de" => "de-DE".into(),
-            "es" => "es-ES".into(),
-            "it" => "it-IT".into(),
-            other => other.to_string(),
-        }
-    };
+    let lang_tag = language_tag(&book.metadata.language);
     let has_notes = !parts.notes.is_empty();
 
     let mut rels = String::from(
@@ -370,9 +384,9 @@ pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
     }
     for (i, image) in parts.images.iter().enumerate() {
         rels.push_str(&format!(
-            "<Relationship Id=\"rIdImage{}\" Type=\"{IMAGE_REL}\" Target=\"{}\"/>",
+            "<Relationship Id=\"rIdImage{}\" Type=\"{IMAGE_REL}\" Target=\"media/{}\"/>",
             i + 1,
-            image.target(i)
+            image.file_name(i)
         ));
     }
     let footnote_override = if has_notes {
@@ -458,14 +472,14 @@ pub fn export_docx(book: &Book) -> Result<Vec<u8>, Error> {
     }
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
     for (i, image) in parts.images.iter().enumerate() {
-        zip.start_file(format!("word/{}", image.target(i)), stored)?;
+        zip.start_file(format!("word/media/{}", image.file_name(i)), stored)?;
         zip.write_all(&image.data)?;
     }
     zip.finish()?;
     Ok(buf.into_inner())
 }
 
-/// Fait du fichier Word que l'on vient d'exporter le manuscrit de référence du
+/// Fait du fichier (Word ou LibreOffice) que l'on vient d'exporter le manuscrit de référence du
 /// livre : quand le correcteur le renvoie, « Réimporter » applique ses
 /// corrections section par section, en gardant la mise en page, les réglages et
 /// les types de sections faits dans Manuce.
@@ -499,7 +513,7 @@ pub fn adopt_as_manuscript(book: &mut Book, path: &Path) -> Result<(), Error> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::import::docx::import_docx;
     use crate::import::markdown::import_markdown;
@@ -510,8 +524,8 @@ mod tests {
         (ch.kind, ch.title.clone(), ch.subtitle.clone(), ch.numbered, serde_json::to_string(&ch.blocks).unwrap())
     }
 
-    #[test]
-    fn round_trip() {
+    /// Un livre qui contient tout ce que les exports pour correcteur doivent garder.
+    fn full_book() -> Book {
         let md = "---\ntitre: La Maison\nauteur: Camille Martin\nlangue: fr\n---\n\n\
                   # Dédicace\n\nÀ Jeanne.\n\n\
                   # Prologue\n\nIl était *une* fois, **vraiment**[^1].\n\n* * *\n\nSuite avec un [lien](https://exemple.fr).\n\n\
@@ -530,9 +544,22 @@ mod tests {
             .blocks
             .push(Block::Paragraph { inlines: vec![Inline::text("À droite")], align: Align::Right });
         book.chapters[3].blocks.push(Block::Heading { level: 3, inlines: vec![Inline::text("Plus bas")] });
+        book
+    }
 
-        let bytes = export_docx(&book).unwrap();
-        let back = import_docx(&bytes).unwrap();
+    #[test]
+    fn round_trip() {
+        check_round_trip(export_docx, import_docx);
+    }
+
+    /// Exporté puis réimporté, le livre est le même ; le fichier est bien formé.
+    pub(in crate::export) fn check_round_trip(
+        export: fn(&Book) -> Result<Vec<u8>, Error>,
+        import: fn(&[u8]) -> Result<Book, Error>,
+    ) {
+        let mut book = full_book();
+        let bytes = export(&book).unwrap();
+        let back = import(&bytes).unwrap();
         assert_eq!(back.metadata.title, "La Maison");
         assert_eq!(back.metadata.author, "Camille Martin");
         assert_eq!(back.chapters.len(), book.chapters.len());
@@ -543,7 +570,7 @@ mod tests {
         let mut foreword = book.chapters[0].clone();
         foreword.kind = ChapterKind::Foreword;
         book.chapters.insert(1, foreword);
-        let again = import_docx(&export_docx(&book).unwrap()).unwrap();
+        let again = import(&export(&book).unwrap()).unwrap();
         assert_eq!(again.chapters[1].kind, ChapterKind::Foreword);
         assert_eq!(again.chapters[1].title.as_deref(), Some("Avant-propos"));
 
@@ -553,6 +580,9 @@ mod tests {
             let mut f = zip.by_index(i).unwrap();
             let mut s = String::new();
             std::io::Read::read_to_string(&mut f, &mut s).unwrap();
+            if f.name().unwrap() == "mimetype" {
+                continue;
+            }
             roxmltree::Document::parse(&s).unwrap_or_else(|e| panic!("{}: {e}", f.name().unwrap()));
         }
     }

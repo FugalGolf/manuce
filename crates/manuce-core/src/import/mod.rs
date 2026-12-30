@@ -2,6 +2,7 @@
 
 pub mod docx;
 pub mod markdown;
+pub mod odt;
 pub(crate) mod structure;
 
 pub use structure::strip_repeated_number;
@@ -12,7 +13,7 @@ use crate::Error;
 use crate::model::{Book, Source};
 
 /// Extensions de fichiers que Manuce sait importer.
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["docx", "md", "markdown", "txt"];
+pub const SUPPORTED_EXTENSIONS: &[&str] = &["docx", "odt", "md", "markdown", "txt"];
 
 /// Importe un manuscrit selon son extension.
 pub fn import_file(path: impl AsRef<Path>) -> Result<Book, Error> {
@@ -20,6 +21,7 @@ pub fn import_file(path: impl AsRef<Path>) -> Result<Book, Error> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let mut book = match ext.as_str() {
         "docx" => docx::import_docx(&std::fs::read(path)?)?,
+        "odt" => odt::import_odt(&std::fs::read(path)?)?,
         "md" | "markdown" | "txt" => markdown::import_markdown(&std::fs::read_to_string(path)?)?,
         "manuce" | "recto" => {
             return Err(Error::Import(crate::tr!(
@@ -33,7 +35,7 @@ pub fn import_file(path: impl AsRef<Path>) -> Result<Book, Error> {
         }
         _ => {
             return Err(Error::Import(crate::tr!(
-                "format non pris en charge : .{ext} (formats acceptés : .docx, .md, .txt)",
+                "format non pris en charge : .{ext} (formats acceptés : .docx, .odt, .md, .txt)",
                 ext = ext
             )));
         }
@@ -42,7 +44,7 @@ pub fn import_file(path: impl AsRef<Path>) -> Result<Book, Error> {
         book.metadata.title =
             path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sans titre").replace(['_', '-'], " ");
     }
-    // Les images : dans le document Word lui-même, ou à côté du texte Markdown.
+    // Les images : dans le document Word ou LibreOffice lui-même, ou à côté du texte Markdown.
     // `absolute` et non `canonicalize`, qui donnerait sous Windows un chemin « \\?\C:\… ».
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     for picture in book.pictures_mut() {

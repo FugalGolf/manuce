@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use chrono::Datelike;
 use serde::Serialize;
+use typst::text::Font;
 
 use crate::Error;
 use crate::images::{ImageInfo, read_image};
@@ -41,7 +42,13 @@ pub struct RenderData {
     /// Hauteur des lettrines en lignes (0 : pas de lettrine).
     pub drop_cap_lines: u8,
     /// Police du texte choisie par l'auteur (`None` : celle du thème).
-    pub font: Option<&'static str>,
+    pub font: Option<String>,
+    /// Les caractères de la police personnelle, si c'est elle.
+    #[serde(skip)]
+    pub own_fonts: Vec<Font>,
+    /// Police personnelle qu'on n'a pas pu lire (avec la raison) : celle du thème la remplace.
+    #[serde(skip)]
+    pub missing_font: Option<String>,
     /// Le livre est divisé en parties.
     pub has_parts: bool,
     /// Images du texte, une fois chacune. Les blocs les désignent par leur nom.
@@ -77,6 +84,11 @@ impl RenderData {
             None => Ok(()),
             Some(reason) => Err(Error::Picture(reason.clone())),
         }
+    }
+
+    /// De même pour la police choisie par l'auteur.
+    pub fn require_font(&self) -> Result<(), Error> {
+        self.missing_font.clone().map_or(Ok(()), |reason| Err(Error::Font(reason)))
     }
 }
 
@@ -648,6 +660,18 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
     }
 
     let pages = &book.settings.pages;
+    let mut font = book.settings.font.as_deref().and_then(themes::font).map(|f| f.family.to_string());
+    let (mut own_fonts, mut missing_font) = (Vec::new(), None);
+    // L'ebook laisse le choix de la police au lecteur.
+    if target == Target::Print
+        && book.settings.font.as_deref() == Some(themes::CUSTOM_FONT)
+        && let Some(custom) = &book.settings.custom_font
+    {
+        match crate::fonts::load(custom) {
+            Ok(fonts) => (own_fonts, font) = (fonts, Some(custom.family.clone())),
+            Err(reason) => missing_font = Some(reason),
+        }
+    }
     Ok(RenderData {
         meta: RenderMeta {
             title: typography::apply_str(m.title.trim(), &typo),
@@ -690,7 +714,9 @@ pub fn prepare_for(book: &Book, target: Target, store: Option<Store>) -> Result<
             _ => "glyph",
         },
         drop_cap_lines: book.settings.drop_cap.lines(),
-        font: book.settings.font.as_deref().and_then(themes::font).map(|f| f.family),
+        font,
+        own_fonts,
+        missing_font,
         has_parts: book.chapters.iter().any(|c| c.kind == ChapterKind::Part),
         images,
         missing_images,

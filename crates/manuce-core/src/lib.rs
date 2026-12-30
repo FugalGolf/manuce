@@ -17,6 +17,7 @@ pub mod box_set;
 pub mod check;
 pub mod cover;
 pub mod export;
+pub mod fonts;
 pub mod i18n;
 pub mod images;
 pub mod import;
@@ -53,6 +54,8 @@ pub enum Error {
     Image(String),
     #[error("{}", tr!("image du texte : {error}", error = .0))]
     Picture(String),
+    #[error("{}", tr!("police : {error}", error = .0))]
+    Font(String),
     #[error("{}", tr!("extrait : {error}", error = .0))]
     Sample(String),
     #[error("{}", tr!("coffret : {error}", error = .0))]

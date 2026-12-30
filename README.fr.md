@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Mise en page de livres, libre et gratuite.</strong><br>
-  Un manuscrit Word ou Markdown devient un ebook EPUB et un PDF prêt pour l'impression.<br>
+  Un manuscrit Word, LibreOffice ou Markdown devient un ebook EPUB et un PDF prêt pour l'impression.<br>
   macOS, Windows et Linux. Sans compte, sans abonnement, sans connexion.
 </p>
 
@@ -40,14 +40,14 @@ Trois espaces, un par moment du travail : **Écrire** (les chapitres et le texte
 et **Publier** (la fiche du livre, le contrôle et tous les exports).
 
 **Importer et corriger**
-- Importe un `.docx` ou un `.md` et devine la structure : parties, chapitres (styles de
-  titre Word, ou lignes « Chapitre 3 »), changements de scène, dédicace,
+- Importe un `.docx`, un `.odt` ou un `.md` et devine la structure : parties, chapitres
+  (styles de titre, ou lignes « Chapitre 3 »), changements de scène, dédicace,
   prologue, remerciements, « À propos de l'auteur », « Du même auteur ».
   Italique, gras, petites capitales, centrage, citations, liens et notes de bas
   de page sont conservés.
 - Corrige le texte dans l'application, coupe ou fusionne des chapitres,
   recherche et remplace dans tout le livre. Tout s'annule.
-- **Réimporte** le manuscrit Word modifié sans rien perdre de ce qui a été
+- **Réimporte** le manuscrit modifié sans rien perdre de ce qui a été
   réglé dans Manuce (thème, types de sections, titres renommés, coupes et
   fusions).
 
@@ -62,8 +62,8 @@ et **Publier** (la fiche du livre, le contrôle et tous les exports).
 - Lettrines sur 2 ou 3 lignes et ornement de changement de scène au choix
   (* * *, ⁂, ❧, • • •, ◆, filet ou ligne blanche).
 - Dix formats (5 × 8, 5,25 × 8, 5,5 × 8,5, 6 × 9 et 7 × 10 po ; 11 × 18,
-  12 × 19, 13 × 20 et 16 × 24 cm ; A5) et cinq thèmes, avec quatre polices de texte (Libertinus, EB Garamond, Alegreya,
-  Spectral).
+  12 × 19, 13 × 20 et 16 × 24 cm ; A5) et cinq thèmes, avec quatre polices
+  de texte (Libertinus, EB Garamond, Alegreya, Spectral) ou **votre propre police** (`.ttf`, `.otf`).
 - **Parties** (« Première partie ») avec leur propre page, et leurs chapitres
   placés sous elles dans la table des matières.
 - **Pages reliées au texte** : la mise en page s'ouvre là où vous écriviez, et un
@@ -91,7 +91,7 @@ et **Publier** (la fiche du livre, le contrôle et tous les exports).
   provisoire (TODO, lorem ipsum), mots répétés, guillemets non refermés,
   sections vides, définition de la couverture, nombre de pages… Un clic mène au
   passage, et certaines erreurs se corrigent en un clic.
-- **Export pour Word** à envoyer à un correcteur, avec de vraies notes de bas
+- **Export pour Word ou LibreOffice** à envoyer à un correcteur, avec de vraies notes de bas
   de page, puis réimport de ses corrections (modifications suivies comprises)
   en gardant la mise en page.
 
@@ -140,7 +140,7 @@ manuce coffret tome1.manuce tome2.manuce --titre "L'intégrale"   # coffret
 manuce couverture livre.manuce --image couverture.jpg --papier creme
 manuce couverture livre.manuce --gabarit       # gabarit pour un graphiste
 manuce verifier livre.manuce                   # contrôle avant publication
-manuce word livre.manuce --reference           # .docx pour le correcteur
+manuce word livre.manuce --reference           # .docx (ou .odt avec -o) pour le correcteur
 manuce reimport livre.manuce --simulation      # ce que changerait le manuscrit modifié
 manuce apercu livre.manuce --pages 6           # quelques pages en SVG
 ```

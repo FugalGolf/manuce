@@ -9,10 +9,10 @@ use manuce_core::check::{self, Issue};
 use manuce_core::cover::{self, CoverReport};
 use manuce_core::export::pdf::{Place, PrintPreview};
 use manuce_core::export::prepare::section_label;
-use manuce_core::export::{docx, epub, pdf};
+use manuce_core::export::{self, docx, epub, pdf};
 use manuce_core::images;
 use manuce_core::import::strip_repeated_number;
-use manuce_core::model::{ChapterKind, Store, TrimSize};
+use manuce_core::model::{ChapterKind, CustomFont, Store, TrimSize};
 use manuce_core::reimport::{self, ReimportReport, SourceStatus};
 use manuce_core::versions::{VersionInfo, VersionKind, VersionStore};
 use manuce_core::{Book, PrintReport, box_set, sample, themes};
@@ -234,13 +234,19 @@ async fn export_sample(path: String, book: Book, chapters: usize, url: Option<St
     .await
 }
 
-/// Document Word pour un correcteur. Avec `adopt`, le fichier devient le
+/// La police personnelle que désigne ce fichier, avec son italique et son gras.
+#[tauri::command]
+async fn choose_font(path: String) -> Result<CustomFont, String> {
+    blocking(move || manuce_core::fonts::choose(&[path.into()])).await
+}
+
+/// Document Word ou LibreOffice (selon l'extension) pour un correcteur. Avec `adopt`, le fichier devient le
 /// manuscrit de référence et le livre mis à jour (origines, source) est renvoyé.
 #[tauri::command]
-async fn export_docx(path: String, book: Book, adopt: bool) -> Result<Option<Book>, String> {
+async fn export_manuscript(path: String, book: Book, adopt: bool) -> Result<Option<Book>, String> {
     blocking(move || {
         let mut book = book;
-        std::fs::write(&path, docx::export_docx(&book)?)?;
+        std::fs::write(&path, export::export_manuscript(&book, path.as_ref())?)?;
         if !adopt {
             return Ok(None);
         }
@@ -490,7 +496,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         .item(&item("export-sample", tr!("Exporter un extrait gratuit…"), "")?)
         .item(&item("large-print", tr!("Édition en gros caractères…"), "")?)
         .item(&item("box-set", tr!("Coffret (plusieurs tomes)…"), "")?)
-        .item(&item("export-docx", tr!("Exporter pour Word (relecture)…"), "")?)
+        .item(&item("export-manuscript", tr!("Exporter pour un correcteur (Word, LibreOffice)…"), "")?)
         .separator()
         .item(&item("check", tr!("Vérifier avant publication"), "CmdOrCtrl+Shift+K")?)
         .build()?;
@@ -594,7 +600,8 @@ pub fn run() {
             export_sample,
             export_box_set,
             volume_info,
-            export_docx,
+            choose_font,
+            export_manuscript,
             export_pdf,
             preview_print,
             preview_ebook,

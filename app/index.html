@@ -35,8 +35,8 @@
     <main id="workspace">
       <section id="empty" class="empty">
         <h1>Mettez votre livre en page</h1>
-        <p>Ouvrez votre manuscrit Word (.docx) ou Markdown (.md), ou un projet Manuce (.manuce)
-          déjà enregistré. Vous pouvez aussi glisser le fichier sur cette fenêtre.</p>
+        <p>Ouvrez votre manuscrit Word (.docx), LibreOffice (.odt) ou Markdown (.md), ou un projet
+          Manuce (.manuce) déjà enregistré. Vous pouvez aussi glisser le fichier sur cette fenêtre.</p>
         <button id="btn-open-empty" class="primary big">Ouvrir…</button>
         <div id="recent" class="recent" hidden>
           <h2>Projets récents</h2>
@@ -376,8 +376,8 @@
               <button data-action="box-set">Choisir…</button>
             </div>
             <div class="export">
-              <div><b>Document Word</b><span class="muted small">Pour un correcteur, dont vous réimporterez les corrections</span></div>
-              <button data-action="export-docx">Choisir…</button>
+              <div><b>Document Word ou LibreOffice</b><span class="muted small">Pour un correcteur, dont vous réimporterez les corrections</span></div>
+              <button data-action="export-manuscript">Choisir…</button>
             </div>
           </section>
         </div>
@@ -522,13 +522,19 @@
 
     <dialog id="word-dialog" class="sheet narrow" aria-labelledby="wd-title">
       <header class="sheet-head">
-        <h2 id="wd-title">Exporter pour Word</h2>
+        <h2 id="wd-title">Exporter pour un correcteur</h2>
         <button id="wd-close" class="icon" aria-label="Fermer">✕</button>
       </header>
       <p class="muted small">
-        Un document Word propre, à envoyer à un correcteur ou à un éditeur : un chapitre par page, italiques,
+        Un document propre, à envoyer à un correcteur ou à un éditeur : un chapitre par page, italiques,
         intertitres, citations, notes de bas de page et liens compris.
       </p>
+      <label>Format
+        <select id="wd-format">
+          <option value="docx">Word (.docx)</option>
+          <option value="odt">LibreOffice (.odt)</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" id="wd-adopt" checked /> Réimporter les corrections ensuite</label>
       <p class="muted small indent">
         Ce fichier devient le manuscrit du livre. Quand il vous revient corrigé, choisissez

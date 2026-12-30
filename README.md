@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Free, open-source book formatting.</strong><br>
-  Turn a Word or Markdown manuscript into an EPUB ebook and a print-ready PDF.<br>
+  Turn a Word, LibreOffice or Markdown manuscript into an EPUB ebook and a print-ready PDF.<br>
   macOS, Windows and Linux. No account, no subscription, works offline.
 </p>
 
@@ -39,13 +39,13 @@ the text), **Layout** (the pages, the screens and the cover, with their settings
 and **Publish** (the book details, the check and every export).
 
 **Import and edit**
-- Imports `.docx` and `.md` and guesses the structure: parts, chapters (Word heading
+- Imports `.docx`, `.odt` and `.md` and guesses the structure: parts, chapters (heading
   styles, or lines like “Chapter 3”), scene breaks, dedication, prologue,
   acknowledgments, “About the Author”, “Also by”. Italics, bold, small caps,
   centring, quotations, links and footnotes are kept.
 - Edit the text in the app, split or merge chapters, find and replace across
   the whole book. Everything can be undone.
-- **Reimport** the Word manuscript after changes without losing anything set
+- **Reimport** the manuscript after changes without losing anything set
   in Manuce (theme, section types, renamed titles, splits and merges).
 
 **Typography and layout**
@@ -58,7 +58,8 @@ and **Publish** (the book details, the check and every export).
 - Drop caps over 2 or 3 lines and a choice of scene-break ornaments
   (* * *, ⁂, ❧, • • •, ◆, rule or blank line).
 - Ten trim sizes (5 × 8, 5.25 × 8, 5.5 × 8.5, 6 × 9 and 7 × 10 in; 11 × 18,
-  12 × 19, 13 × 20 and 16 × 24 cm; A5) and five themes, with four book fonts (Libertinus, EB Garamond, Alegreya, Spectral).
+  12 × 19, 13 × 20 and 16 × 24 cm; A5) and five themes, with four book fonts
+  (Libertinus, EB Garamond, Alegreya, Spectral) or **your own font** (`.ttf`, `.otf`).
 - **Parts** (“Part One”) with their own page, and chapters nested under them in
   the table of contents.
 - **Pages linked to the text**: the layout opens where you were writing, and a
@@ -83,7 +84,7 @@ and **Publish** (the book details, the check and every export).
 - **Pre-publication check**: wrong ISBN, missing metadata, placeholder text
   (TODO, lorem ipsum), repeated words, unclosed quotes, empty sections, cover
   resolution, page count… with a click to the passage and one-click fixes.
-- **Export for Word** for your proofreader, with real footnotes, then reimport
+- **Export for Word or LibreOffice** for your proofreader, with real footnotes, then reimport
   their corrections (tracked changes included) while keeping your layout.
 
 **Peace of mind**
@@ -127,7 +128,7 @@ manuce gros-caracteres book.manuce --couverture   # large print edition
 manuce coffret book1.manuce book2.manuce --titre "The Complete Series"   # box set
 manuce couverture book.manuce --image cover.jpg --papier creme
 manuce verifier book.manuce                     # pre-publication check
-manuce word book.manuce --reference             # .docx for the proofreader
+manuce word book.manuce --reference             # .docx (or .odt with -o) for the proofreader
 manuce reimport book.manuce                     # after the manuscript changed
 ```
 

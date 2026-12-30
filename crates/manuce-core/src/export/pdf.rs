@@ -10,7 +10,7 @@
 //! interprété comme du code.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use chrono::Datelike;
 use serde::Serialize;
@@ -39,6 +39,10 @@ pub struct PrintReport {
     pub inner_margin_mm: f32,
     /// Avertissements à montrer à l'auteur.
     pub warnings: Vec<String>,
+    /// Ceux de la police personnelle, aussi présents dans `warnings`.
+    pub font_warnings: Vec<String>,
+    /// Pourquoi la police personnelle n'a pas pu servir.
+    pub missing_font: Option<String>,
     /// Ceux de la composition elle-même (Typst), aussi présents dans `warnings`.
     pub layout_warnings: Vec<String>,
 }
@@ -58,14 +62,31 @@ struct FontStore {
 }
 
 /// Polices embarquées (chargées une seule fois).
-static FONTS: LazyLock<FontStore> = LazyLock::new(|| {
+static FONTS: LazyLock<Arc<FontStore>> = LazyLock::new(|| {
     let fonts: Vec<Font> = typst_assets::fonts()
         .chain(themes::FONTS.iter().flat_map(|f| f.files.iter().copied()))
         .chain(themes::TITLE_FONTS.iter().copied())
         .flat_map(|data| Font::iter(Bytes::new(data)))
         .collect();
-    FontStore { book: LazyHash::new(FontBook::from_fonts(&fonts)), fonts }
+    Arc::new(FontStore::new(fonts))
 });
+
+impl FontStore {
+    fn new(fonts: Vec<Font>) -> FontStore {
+        FontStore { book: LazyHash::new(FontBook::from_fonts(&fonts)), fonts }
+    }
+
+    /// Les polices embarquées, avec celle de l'auteur. Si l'une d'elles porte le
+    /// même nom (une autre version d'EB Garamond…), celle de l'auteur la remplace.
+    fn with(own: &[Font]) -> Arc<FontStore> {
+        if own.is_empty() {
+            return FONTS.clone();
+        }
+        let same = |font: &Font| own.iter().any(|o| o.info().family.eq_ignore_ascii_case(&font.info().family));
+        let others = FONTS.fonts.iter().filter(|font| !same(font));
+        Arc::new(FontStore::new(own.iter().chain(others).cloned().collect()))
+    }
+}
 
 static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Library::default()));
 
@@ -77,6 +98,7 @@ struct BookWorld {
     main: FileId,
     sources: HashMap<FileId, Source>,
     files: HashMap<FileId, Bytes>,
+    fonts: Arc<FontStore>,
 }
 
 const MAIN_TYP: &str = "#import \"/theme.typ\": render\n#render(json(\"/book.json\"))\n";
@@ -84,7 +106,7 @@ const MAIN_TYP: &str = "#import \"/theme.typ\": render\n#render(json(\"/book.jso
 impl BookWorld {
     /// `sources` : fichiers Typst (le premier est le document principal) ;
     /// `files` : données (JSON, images).
-    fn new(sources: &[(&str, &str)], files: Vec<(&str, Vec<u8>)>) -> BookWorld {
+    fn new(sources: &[(&str, &str)], files: Vec<(&str, Vec<u8>)>, own_fonts: &[Font]) -> BookWorld {
         let main = file_id(sources[0].0);
         let sources = sources
             .iter()
@@ -94,7 +116,7 @@ impl BookWorld {
             })
             .collect();
         let files = files.into_iter().map(|(path, data)| (file_id(path), Bytes::new(data))).collect();
-        BookWorld { main, sources, files }
+        BookWorld { main, sources, files, fonts: FontStore::with(own_fonts) }
     }
 }
 
@@ -104,7 +126,7 @@ impl World for BookWorld {
     }
 
     fn book(&self) -> &LazyHash<FontBook> {
-        &FONTS.book
+        &self.fonts.book
     }
 
     fn main(&self) -> FileId {
@@ -123,7 +145,7 @@ impl World for BookWorld {
     }
 
     fn font(&self, index: usize) -> Option<Font> {
-        FONTS.fonts.get(index).cloned()
+        self.fonts.fonts.get(index).cloned()
     }
 
     fn today(&self, _offset: Option<Duration>) -> Option<Datetime> {
@@ -152,13 +174,13 @@ fn describe(world: &BookWorld, diags: &[SourceDiagnostic]) -> String {
         .join("\n")
 }
 
-/// Compose le livre une fois avec les données préparées.
 /// Compose un document Typst à partir de sources et de fichiers virtuels.
 pub(crate) fn compile_typst(
     sources: &[(&str, &str)],
     files: Vec<(&str, Vec<u8>)>,
+    own_fonts: &[Font],
 ) -> Result<(PagedDocument, Vec<String>), Error> {
-    let world = BookWorld::new(sources, files);
+    let world = BookWorld::new(sources, files, own_fonts);
     let Warned { output, warnings } = typst::compile::<PagedDocument>(&world);
     let document = output.map_err(|errors| Error::Typst(describe(&world, &errors)))?;
     let warnings = warnings
@@ -168,12 +190,14 @@ pub(crate) fn compile_typst(
     Ok((document, warnings))
 }
 
+/// Compose le livre une fois avec les données préparées.
 fn typeset(data: &RenderData, theme: &Theme) -> Result<(PagedDocument, Vec<String>), Error> {
     let mut files = vec![("/book.json".to_string(), serde_json::to_vec(data)?)];
     files.extend(data.images.iter().map(|i| (format!("/{}", i.name), i.data.clone())));
     compile_typst(
         &[("/main.typ", MAIN_TYP), ("/theme.typ", theme.print_typ), ("/base.typ", BASE_TYP)],
         files.iter_mut().map(|(name, bytes)| (name.as_str(), std::mem::take(bytes))).collect(),
+        &data.own_fonts,
     )
 }
 
@@ -196,7 +220,7 @@ pub fn print_report(book: &Book) -> Result<PrintReport, Error> {
 /// Compose le livre en ajustant la marge intérieure au nombre de pages
 /// (règles d'Amazon KDP, qui conviennent aussi aux autres imprimeurs).
 ///
-/// `strict` : une image illisible est une erreur (export), et non un simple
+/// `strict` : une image ou une police illisible est une erreur (export), et non un simple
 /// avertissement (aperçu, contrôle). `trace` : pose les repères de l'aperçu.
 fn compose(book: &Book, strict: bool, trace: bool) -> Result<(PagedDocument, PrintReport, RenderData), Error> {
     let theme = themes::get(&book.settings.theme)?;
@@ -204,6 +228,7 @@ fn compose(book: &Book, strict: bool, trace: bool) -> Result<(PagedDocument, Pri
     data.trace = trace;
     if strict {
         data.require_images()?;
+        data.require_font()?;
     }
     let (mut document, mut typst_warnings) = typeset(&data, theme)?;
 
@@ -231,6 +256,14 @@ fn compose(book: &Book, strict: bool, trace: bool) -> Result<(PagedDocument, Pri
     warnings.extend(
         data.missing_images.iter().map(|reason| crate::tr!("Image laissée de côté : {reason}", reason = reason)),
     );
+    let mut font_warnings = Vec::new();
+    if let Some(reason) = &data.missing_font {
+        warnings.push(crate::tr!("Police remplacée par celle du thème : {reason}", reason = reason));
+    } else if let Some(family) = data.font.as_deref().filter(|_| !data.own_fonts.is_empty()) {
+        let text = serde_json::to_string(&(&data.lead, &data.chapters))?;
+        font_warnings = crate::fonts::warnings(family, &data.own_fonts, &text);
+        warnings.extend(font_warnings.iter().cloned());
+    }
     warnings.extend(typst_warnings.iter().cloned());
 
     let report = PrintReport {
@@ -239,6 +272,8 @@ fn compose(book: &Book, strict: bool, trace: bool) -> Result<(PagedDocument, Pri
         height_mm: data.layout.height_mm,
         inner_margin_mm: data.layout.inner_mm,
         warnings,
+        font_warnings,
+        missing_font: data.missing_font.clone(),
         layout_warnings: typst_warnings,
     };
     Ok((document, report, data))

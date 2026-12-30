@@ -81,7 +81,8 @@ d'ouvrir un fichier d'une version de format plus récente que la sienne.
 | Champ | Valeurs |
 |---|---|
 | `theme` | `classique`, `moderne`, `aldin`, `conte`, `suspense` |
-| `font` | Police du texte imprimé : `libertinus`, `eb-garamond`, `alegreya`, `spectral`. Absent : celle du thème. |
+| `font` | Police du texte imprimé : `libertinus`, `eb-garamond`, `alegreya`, `spectral`, ou `custom` (voir `custom_font`). Absent : celle du thème. |
+| `custom_font` | Police personnelle : `family` (son nom) et `files` (chemins complets des fichiers normal, italique, gras…). Les fichiers ne sont pas copiés avec le projet. Les versions 0.10 et antérieures l'ignorent et prennent la police du thème. |
 | `trim` | `5x8`, `5.25x8`, `5.5x8.5`, `6x9`, `13x20cm`, `a5`, `7x10`, `11x18cm`, `12x19cm`, `16x24cm` |
 | `font_size_pt` | de 8 à 16 |
 | `typography.smart_quotes` | guillemets et apostrophes courbes, tirets, points de suspension |
@@ -168,10 +169,11 @@ Une image (`image`, JPEG ou PNG) est un bloc à part entière, centré :
 - `digest` : empreinte de l'image dans le manuscrit, qui permet au réimport de
   la reconnaître. Absente si l'image a été ajoutée ou remplacée dans Manuce.
 
-À l'enregistrement, les images prises dans un document Word ou ailleurs sur
+À l'enregistrement, les images prises dans un document Word ou LibreOffice ou ailleurs sur
 l'ordinateur sont copiées dans un dossier `<projet>-images`, à côté du projet.
 Tant que le projet n'est pas enregistré, `path` peut désigner une image restée
-dans le document : `manuscrit.docx#word/media/image1.png`.
+dans le document : `manuscrit.docx#word/media/image1.png`,
+`manuscrit.odt#Pictures/image1.png`.
 
 Les versions 0.6 et antérieures de Manuce ne savent pas ouvrir un projet qui
 contient une image dans le texte.

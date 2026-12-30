@@ -30,7 +30,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Importe un manuscrit (.docx, .md, .txt) et crée un projet .manuce
+    /// Importe un manuscrit (.docx, .odt, .md, .txt) et crée un projet .manuce
     Import {
         manuscrit: PathBuf,
         /// Fichier de projet à créer (par défaut : à côté du manuscrit)
@@ -52,7 +52,8 @@ enum Command {
         /// Thème : classique, moderne, aldin, conte, suspense
         #[arg(long)]
         theme: Option<String>,
-        /// Police du texte : libertinus, eb-garamond, alegreya, spectral (par défaut : celle du thème)
+        /// Police du texte : libertinus, eb-garamond, alegreya, spectral, ou un
+        /// fichier .ttf ou .otf (par défaut : celle du thème)
         #[arg(long)]
         police: Option<String>,
         /// Format d'impression : 5x8, 5.25x8, 5.5x8.5, 6x9, 7x10, a5, 11x18cm, 12x19cm, 13x20cm, 16x24cm
@@ -133,10 +134,11 @@ enum Command {
         #[arg(short = 'o', long)]
         out_dir: Option<PathBuf>,
     },
-    /// Exporte le texte en document Word (.docx) pour un correcteur ou un éditeur
+    /// Exporte le texte en document Word ou LibreOffice pour un correcteur ou un éditeur
     Word {
         projet: PathBuf,
-        /// Fichier à créer (par défaut : <projet>-relecture.docx)
+        /// Fichier à créer (par défaut : <projet>-relecture.docx) ; en .odt, il
+        /// est au format LibreOffice
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Fait de ce fichier le manuscrit du projet : `manuce reimport` appliquera
@@ -463,8 +465,8 @@ fn main() -> Result<()> {
             if same(&path, &projet) || book.source.as_ref().is_some_and(|s| same(&path, Path::new(&s.path))) {
                 bail!("{} est le fichier d'origine : choisissez un autre nom avec -o", path.display());
             }
-            std::fs::write(&path, manuce_core::export::docx::export_docx(&book)?)?;
-            println!("Word : {}", path.display());
+            std::fs::write(&path, manuce_core::export::export_manuscript(&book, &path)?)?;
+            println!("Manuscrit : {}", path.display());
             if reference {
                 manuce_core::export::docx::adopt_as_manuscript(&mut book, &path)?;
                 manuce_core::images::gather(&mut book, &projet);
@@ -525,10 +527,15 @@ fn main() -> Result<()> {
                 book.settings.theme = t;
             }
             if let Some(p) = police {
-                let ids: Vec<_> = themes::FONTS.iter().map(|f| f.id).collect();
-                let font = themes::font(&p)
-                    .with_context(|| format!("police inconnue « {p} » (polices : {})", ids.join(", ")))?;
-                book.settings.font = Some(font.id.into());
+                if let Some(font) = themes::font(&p) {
+                    book.settings.font = Some(font.id.into());
+                } else if Path::new(&p).is_file() {
+                    book.settings.custom_font = Some(manuce_core::fonts::choose(&[PathBuf::from(&p)])?);
+                    book.settings.font = Some(themes::CUSTOM_FONT.into());
+                } else {
+                    let ids: Vec<_> = themes::FONTS.iter().map(|f| f.id).collect();
+                    bail!("police inconnue « {p} » (polices : {}, ou un fichier .ttf ou .otf)", ids.join(", "));
+                }
             }
             if let Some(f) = format {
                 book.settings.trim = parse_trim(&f)?;

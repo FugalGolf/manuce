@@ -3,11 +3,12 @@
 ```
                  ┌──────────────────────── manuce-core ────────────────────────┐
  manuscrit.docx ─┤ import::docx ─┐                                            │
+ manuscrit.odt ──┤ import::odt  ─┤                                            │
  manuscrit.md  ──┤ import::markdown ┴► structure ─► Book ──► export::prepare ─┬─► export::epub ─► .epub
                  │                               (.manuce)    (typographie,    │
                  │                                  │         numérotation,   └─► export::pdf ──► .pdf
                  │                                  │         marges, libellés)     (Typst embarqué)
-                 │                                  └──────────────────────────► export::docx ─► .docx
+                 │                                  └──────────────────────────► export::docx, odt
                  └────────────────────────────────────────────────────────────┘   (relecture)
                           ▲                      ▲
                      manuce-cli               app (Tauri)
@@ -33,14 +34,17 @@
 |---|---|
 | `model` | Le livre : métadonnées, réglages, chapitres, blocs, fragments de texte. |
 | `import::docx` | Lit le XML de Word : styles (avec héritage), titres, italique/gras/petites capitales, alignement, modifications suivies. |
+| `import::odt` | Lit le XML de LibreOffice (OpenDocument), avec les mêmes règles que Word. |
 | `import::markdown` | Lit le Markdown (CommonMark) et l'en-tête YAML. |
-| `import::structure` | Commun aux deux : nettoyage des espaces, détection des chapitres, des scènes et des pages spéciales. |
+| `import::structure` | Commun à tous : nettoyage des espaces, détection des chapitres, des scènes et des pages spéciales. |
 | `typography` | Guillemets, apostrophes, tirets, espaces insécables selon la langue. Travaille sur tout un paragraphe pour gérer les frontières d'italique. |
 | `export::prepare` | Produit la structure « prête à composer » partagée par l'EPUB et le PDF. |
 | `export::epub` | Écrit l'EPUB 3 (avec `toc.ncx` pour les vieilles liseuses), générique ou pour une boutique (`export_epub_for`) : `prepare_for` résout alors les liens boutiques. |
 | `export::docx` | Écrit un `.docx` de relecture (styles Titre 1/2, Citation, vraies notes de bas de page, liens), conçu pour revenir : réimporté, il redonne les mêmes sections et les mêmes blocs (test `round_trip`). `adopt_as_manuscript` en fait le manuscrit du livre, pour que le réimport applique les corrections du correcteur. Le texte est exporté tel que tapé, sans typographie automatique. |
+| `export::odt` | Le même document de relecture au format LibreOffice. `export::export_manuscript` choisit entre les deux selon l'extension. |
 | `export::pdf` | Fournit à Typst un « monde » virtuel (thème, données JSON, polices) et compose le PDF. Ajuste la marge intérieure au nombre de pages. |
 | `cover` | Couverture papier : dimensions selon l'imprimeur (dos calculé chez Amazon, donné par l'imprimeur ou estimé ailleurs ; fond perdu), composition de la couverture complète ou du gabarit par Typst (`themes/cover.typ`). |
+| `fonts` | La police personnelle : retrouve l'italique et le gras à partir d'un seul fichier, la charge pour Typst et signale ce qui lui manque (style, caractères, droit d'intégration). |
 | `images` | Lit la taille et le type des images JPEG et PNG, sans les décoder ; range les images du texte à côté du projet. |
 | `check` | Contrôle avant publication : chaque problème indique sa gravité, sa section, son bloc et son passage (en unités UTF-16, comme l'éditeur), et éventuellement une correction automatique (`apply_fix`). |
 | `i18n` | Langue des messages : `tr!("…")` traduit un texte écrit en français grâce à `i18n/<langue>.json`, catalogue partagé avec l'application (`app/src/i18n.ts`). |
