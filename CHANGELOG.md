@@ -2,7 +2,7 @@
 
 All notable changes to Manuce. Dates are in YYYY-MM-DD format.
 
-## [Unreleased]
+## [0.11.0] — 2026-12-30
 
 ### Added
 
